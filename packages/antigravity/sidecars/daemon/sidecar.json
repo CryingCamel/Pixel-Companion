@@ -1,0 +1,10 @@
+{
+  "command": "node",
+  "args": [
+    "main.mjs"
+  ],
+  "restart_policy": "always",
+  "display_name": "Pixel Companion Daemon",
+  "description": "Zero-ASAR live CDP injection and config persistence sidecar for Pixel Companion in Antigravity.",
+  "has_web_ui": false
+}

@@ -1,0 +1,718 @@
+const { app, BrowserWindow, ipcMain, Menu, nativeTheme, net, protocol, screen } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { clientTheme, clientFrame, foregroundClientRect, findClientWindow, isClientWindowOpen, isClientVisible, isClientMinimized,
+  keepAboveClient, keepOffTaskbar, isLayerVisible, clipImageFromWindow, watchClientWindow, watchMenuMouseDown } = require('./windows.cjs');
+const { trackComposer } = require('./composer.cjs');
+const { companionBounds, localObstacle, startDrop, dropFrame, sameRect, projectComposer } = require('./layout.cjs');
+const { encodeMascotSpec, parseMascotSpec } = require('./vendor/dual-mascot-rig.js');
+
+const overlayUrl = 'codex-pixel-companion://app/overlay.html';
+const settingsUrl = 'codex-pixel-companion://app/settings.html';
+const pages = new Set(['/overlay.html', '/stage.css', '/stage.js', '/overlay.js', '/theme.css', '/theme.js', '/settings.html', '/settings.css', '/settings.js']);
+const { normalizeBehavior, timings, weights, symbolWeights, presets } = require('./behavior.cjs');
+const miniIds = ['cowboy', 'shades', 'wizard'];
+const actorIds = ['clawd', 'cat', 'dragon', 'whale', ...miniIds];
+const appearanceChoices = { original: '原版像素', soft: '柔光' };
+const poseChoices = { auto: '自动', idle: '站立', sleep: '睡脸', peek: '探头', happy: '笑脸', wow: '惊讶', flat: '趴平' };
+const miniPoseChoices = { auto: '自动', idle: '站立', walkB: '迈步', trick: '招手' };
+const symbolChoices = { original: '角色原有特效', random: '随机', heart: '爱心', spark: '星芒', note: '音符' };
+const rainbowChoices = { random: '随机', on: '始终开启', off: '关闭' };
+const habitatChoices = { auto: '自动', cactus: '仙人掌', lamp: '小台灯', hourglass: '沙漏' };
+const motionModes = { auto: '随机动作', still: '安静待着' };
+const miniMotions = { ...motionModes, walk: '散步', wave: '原地招手' };
+const motionGroups = [
+  { label: '散步与表情', choices: { walk: '散步', wave: '招手', stretch: '伸懒腰', yawn: '打哈欠', spinHop: '旋转跳', jiggle: '摇晃', tilt: '歪头', salute: '敬礼', pet: '高兴', worry: '担心', sulk: '生闷气', angry: '生气' } },
+  { label: '道具与日常', choices: { write: '写字', polish: '擦杯子', eat: '吃饭', eatFish: '吃小鱼', nightSip: '慢慢喝咖啡', letter: '拆信', plant: '浇花', butterfly: '追蝴蝶', readAlong: '读书', feedDonut: '吃甜甜圈', feedCoffee: '喝热咖啡' } },
+  { label: '演出与彩蛋', choices: { chatGreet: '打招呼', catRub: '贴贴', lookNod: '点头', cheerSticks: '挥荧光棒', rickroll: '麦克风演出', onFire: '火焰', siren: '警报灯' } },
+  { label: '主题小剧场', choices: { slashPlan: '看蓝图', slashGoal: '燃起斗志', slashBoost: '冰晶与护目镜', slashTeam: '挥旗', slashBrowser: '冲浪', slashCompact: '压缩云朵', slashSchedule: '翻沙漏', slashGrill: '聚光灯', slashLearnBook: '打开书本', slashLearnBulb: '点亮灯泡' } },
+];
+const signatureMotions = {
+  clawd: { carry: '张钳托举', balance: '张钳保持平衡' },
+  cat: { groom: '理毛', chaseDot: '追光点', catStretch: '猫咪伸展', yawnStretch: '打哈欠伸懒腰' },
+  dragon: { dragonFlame: '白龙喷火' },
+  whale: { whaleSpout: '蓝鲸喷水' },
+};
+const sharedMotions = Object.assign({}, ...motionGroups.map(({ choices }) => choices));
+const actorDefaults = { appearance: 'original', effect: true, pose: 'auto', idle: 'auto', symbol: 'random' };
+const defaults = { mascot: 'quad-minis', minis: miniIds, pot: null, habitat: 'auto', rainbow: 'random', behavior: normalizeBehavior(), presentation: {}, positions: {}, stacks: {} };
+
+function allowed(choices, value, fallback) {
+  return typeof value === 'string' && Object.hasOwn(choices, value) ? value : fallback;
+}
+const composer = trackComposer(placeOverlay);
+const managed = process.argv.includes('--managed');
+const hostArgument = process.argv.find((arg) => /^--host-window=\d+$/.test(arg));
+const hostWindow = hostArgument && BigInt(hostArgument.split('=')[1]);
+
+app.setName('Codex Pixel Companion');
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'codex-pixel-companion', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
+
+let overlay;
+let config;
+let configFile;
+let settingsWindow;
+let currentTheme;
+let nextThemeSample = 0;
+let lastHostTheme = null;
+let quitting = false;
+let timer;
+let pointerTimer;
+let capturing = false;
+let pointerHit = false;
+let ignoringMouse = null;
+let nextPointerQuery = 0;
+let pendingPointer = null;
+let activeMenu = null;
+let stopMenuMouse = null;
+let editingLayout = false;
+let lastObstacle = null;
+let previewImage = null;
+let imageClip = null;
+let reducedMotion = false;
+let drop = null;
+let dropTimer;
+let clientSession = null;
+let nextHostSearch = 0;
+let stopClientWatch;
+let lastFrame = null;
+let lastPlacement = null;
+let widthLimit = Infinity;
+let followingWindow = false;
+let hostInForeground = false;
+const waitingUntil = Date.now() + 30000;
+
+function normalizeConfig(input) {
+  const roster = parseMascotSpec(input?.mascot) ?? parseMascotSpec(defaults.mascot);
+  const minis = roster.minis ? miniIds.filter((id) => !Array.isArray(input?.minis) || input.minis.includes(id)) : [];
+  const mascot = encodeMascotSpec({ ...roster, minis: minis.length > 0 });
+  const presentation = {};
+  for (const id of actorIds) {
+    const value = input?.presentation?.[id];
+    if (!value) continue;
+    const mini = miniIds.includes(id);
+    presentation[id] = {
+      appearance: allowed(appearanceChoices, value.appearance, actorDefaults.appearance),
+      effect: value.effect !== false,
+      pose: allowed(mini ? miniPoseChoices : poseChoices, value.pose, actorDefaults.pose),
+      idle: allowed(mini ? miniMotions : { ...motionModes, ...signatureMotions[id], ...sharedMotions }, value.idle, actorDefaults.idle),
+      symbol: allowed(symbolChoices, value.symbol, actorDefaults.symbol),
+    };
+  }
+  let pot = null;
+  if (Number.isInteger(input?.pot?.bottom)) {
+    const bottom = Math.max(0, Math.min(1000, input.pot.bottom));
+    if (Number.isFinite(input.pot.x)) pot = { x: Math.max(0, Math.min(1, input.pot.x)), bottom };
+    else if (Number.isInteger(input.pot.right)) pot = { right: Math.max(0, Math.min(2000, input.pot.right)), bottom };
+  }
+  const positions = {};
+  for (const id of actorIds) {
+    const value = input?.positions?.[id];
+    if (Number.isFinite(value)) positions[id] = Math.max(0, Math.min(1, value));
+  }
+  const stacks = {};
+  for (const id of actorIds) {
+    const holder = input?.stacks?.[id];
+    if (!actorIds.includes(holder) || Object.values(stacks).includes(holder)) continue;
+    let ancestor = holder;
+    while (ancestor && ancestor !== id) ancestor = stacks[ancestor];
+    if (ancestor !== id) stacks[id] = holder;
+  }
+  return {
+    mascot: mascot === 'off' ? defaults.mascot : mascot, minis: mascot === 'off' ? miniIds : minis,
+    pot, habitat: allowed(habitatChoices, input?.habitat, defaults.habitat),
+    rainbow: ['on', 'off', 'random'].includes(input?.rainbow) ? input.rainbow : defaults.rainbow,
+    behavior: normalizeBehavior(input?.behavior), presentation, positions, stacks,
+  };
+}
+
+function writeConfig(value) {
+  const temporary = configFile + '.tmp';
+  fs.mkdirSync(path.dirname(configFile), { recursive: true });
+  fs.writeFileSync(temporary, JSON.stringify(value, null, 2) + '\n', 'utf8');
+  fs.renameSync(temporary, configFile);
+}
+
+function migrateLegacyConfig() {
+  if (fs.existsSync(configFile)) return;
+  const legacyFile = path.join(app.getPath('appData'), 'Prism Companion', 'config.json');
+  try {
+    if (!fs.existsSync(legacyFile)) return;
+    fs.mkdirSync(path.dirname(configFile), { recursive: true });
+    fs.copyFileSync(legacyFile, configFile);
+  } catch {}
+}
+
+function readConfig() {
+  let stored;
+  try {
+    stored = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+  } catch (error) {
+    if (error instanceof SyntaxError) return normalizeConfig();
+    if (error.code !== 'ENOENT') throw error;
+  }
+  const next = normalizeConfig(stored);
+  if (!stored?.behavior) writeConfig({ ...(stored ?? next), behavior: next.behavior });
+  return next;
+}
+
+function setConfig(patch) {
+  const next = normalizeConfig({ ...config, ...patch });
+  writeConfig(next);
+  config = next;
+  send('config', config);
+  return config;
+}
+
+function send(channel, value) {
+  if (overlay && !overlay.isDestroyed()) overlay.webContents.send(channel, value);
+}
+
+function syncMouseInput() {
+  const ignore = !hostInForeground || !(pointerHit || capturing || activeMenu);
+  if (ignore === ignoringMouse) return;
+  // Forwarded mouse moves can make the transparent Chromium window change the host's cursor.
+  overlay.setIgnoreMouseEvents(ignore);
+  ignoringMouse = ignore;
+}
+
+function localPointer() {
+  const point = screen.getCursorScreenPoint();
+  const bounds = overlay.getContentBounds();
+  const x = point.x - bounds.x;
+  const y = point.y - bounds.y;
+  if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height) return null;
+  return { x, y };
+}
+
+function pollPointer() {
+  if (!overlay || overlay.isDestroyed()) return;
+  const point = hostInForeground && overlay.isVisible() && !capturing && !activeMenu && localPointer();
+  if (!point) {
+    pendingPointer = null;
+    pointerHit = false;
+    syncMouseInput();
+    return;
+  }
+  const now = performance.now();
+  if (pendingPointer) {
+    if (now - pendingPointer.sentAt < 120) return;
+    pointerHit = false;
+    syncMouseInput();
+  }
+  const id = ++nextPointerQuery;
+  pendingPointer = { id, point, sentAt: now };
+  const zoom = overlay.webContents.getZoomFactor();
+  send('overlay-pointer', { id, x: point.x / zoom, y: point.y / zoom });
+}
+
+function syncTheme(force = false) {
+  const now = performance.now();
+  if (!force && now < nextThemeSample) return;
+  nextThemeSample = now + 750;
+  if (clientSession && (hostInForeground || lastHostTheme === null)) {
+    lastHostTheme = clientTheme(clientSession, hostInForeground);
+  }
+  const theme = lastHostTheme ?? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
+  if (currentTheme === theme && !force) return;
+  currentTheme = theme;
+  send('pc-theme', theme);
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    settingsWindow.setBackgroundColor(theme === 'dark' ? '#1e2028' : '#fbfbfc');
+    settingsWindow.webContents.send('pc-theme', theme);
+  }
+}
+
+function openSettings() {
+  if (settingsWindow && !settingsWindow.isDestroyed()) {
+    settingsWindow.show();
+    settingsWindow.focus();
+    return;
+  }
+  const frame = clientSession && clientFrame(clientSession);
+  const host = frame ? screen.screenToDipRect(null, frame) : overlay.getBounds();
+  const area = screen.getDisplayMatching(host).workArea;
+  const width = Math.min(540, area.width);
+  const height = Math.min(664, area.height);
+  const center = (origin, extent, size, low, room) => Math.max(low, Math.min(low + room - size, Math.round(origin + (extent - size) / 2)));
+  const win = createWindow({
+    title: '伙伴自定义设置', parent: overlay, frame: false, width, height,
+    x: center(host.x, host.width, width, area.x, area.width), y: center(host.y, host.height, height, area.y, area.height),
+    minWidth: Math.min(380, width), minHeight: Math.min(300, height), maximizable: false, minimizable: false,
+    backgroundColor: currentTheme === 'dark' ? '#1e2028' : '#fbfbfc',
+  });
+  settingsWindow = win;
+  let mayClose = false;
+  win.on('close', (event) => {
+    if (quitting || mayClose || win.webContents.isDestroyed() || win.webContents.isCrashed()) return;
+    event.preventDefault();
+    win.webContents.send('settings-request-close');
+  });
+  win.once('closed', () => { settingsWindow = null; send('settings-watch', false); });
+  win.webContents.once('did-fail-load', () => { mayClose = true; win.close(); });
+  win.once('ready-to-show', () => { if (!win.isDestroyed()) win.show(); });
+  win.loadURL(settingsUrl).catch(() => { if (!win.isDestroyed()) { mayClose = true; win.close(); } });
+}
+
+function createWindow(options) {
+  const window = new BrowserWindow({
+    show: false,
+    skipTaskbar: true,
+    ...options,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event) => event.preventDefault());
+  return window;
+}
+
+function createOverlay() {
+  overlay = createWindow({
+    title: '像素伙伴浮层', width: 540, height: 270, frame: false, transparent: true,
+    resizable: false, focusable: false, hasShadow: false,
+  });
+  syncMouseInput();
+  overlay.on('hide', () => {
+    capturing = false;
+    pointerHit = false;
+    pendingPointer = null;
+    closeCompanionMenu();
+    syncMouseInput();
+  });
+  keepOffTaskbar(overlay.getNativeWindowHandle());
+  return overlay.loadURL(overlayUrl);
+}
+
+const actorLabels = {
+  clawd: 'Clawd螃蟹', cat: '小紫猫', dragon: 'GPT白龙', whale: 'DeepSeek蓝鲸',
+  cowboy: '牛仔迷你蟹', shades: '墨镜迷你蟹', wizard: '巫师迷你蟹',
+};
+const mainKeys = { clawd: 'c', cat: 'k', dragon: 'd', whale: 'w' };
+
+function openCompanionMenu(id, x, y, context) {
+  if (editingLayout || !hostInForeground || !overlay?.isVisible()) return;
+  syncTheme(true);
+  const roster = parseMascotSpec(config.mascot);
+  const checked = (actor) => mainKeys[actor] ? Boolean(roster[mainKeys[actor]]) : config.minis.includes(actor);
+  const count = actorIds.filter(checked).length;
+  const toggle = (actor, label) => ({
+    label, type: 'checkbox', checked: checked(actor), enabled: count > 1 || !checked(actor),
+    click: () => {
+      const next = { ...parseMascotSpec(config.mascot) };
+      const key = mainKeys[actor];
+      const enabled = key ? !next[key] : !config.minis.includes(actor);
+      const minis = miniIds.filter((mini) => mini === actor ? enabled : config.minis.includes(mini));
+      if (key) next[key] = enabled;
+      setConfig({ mascot: encodeMascotSpec({ ...next, minis: minis.length > 0 }), minis });
+    },
+  });
+  const rosterMenu = {
+    label: '登场伙伴',
+    submenu: [
+      ...actorIds.map((actor) => toggle(actor, actorLabels[actor])),
+      { type: 'separator' },
+      { label: '全员登场', click: () => setConfig({ mascot: 'quad-minis', minis: miniIds }) },
+    ],
+  };
+  const radioRows = (choices, value, choose) => Object.entries(choices).map(([key, label]) => ({
+    label, type: 'radio', checked: value === key, click: () => choose(key),
+  }));
+  const team = (label, command, enabled = true) => ({ label, enabled, click: () => send('team-action', command) });
+  const interactions = [
+    { label: '叠叠乐', enabled: count > 1, random: !context?.fullTower, click: () => arrange('stack') },
+    { ...team('落地集合', 'unstack'), random: context?.tower === true },
+    team('伙伴小剧场', 'theater'),
+    team('彩虹彩蛋', 'rainbow', checked('cat') && config.rainbow !== 'off' && config.presentation.cat?.effect !== false),
+    team('换位领队', 'campSwitch', Object.keys(mainKeys).filter(checked).length > 1),
+    { ...team('一起打盹', 'doze'), random: context?.dozing !== true },
+    { ...team('醒醒啦', 'wake'), random: context?.dozing === true },
+  ];
+  const chooseInteraction = () => {
+    const usable = interactions.filter((item) => item.enabled !== false && item.random !== false);
+    const chosen = usable[Math.floor(Math.random() * usable.length)];
+    if (!chosen) return;
+    chosen.click();
+  };
+  const teamMenu = {
+    label: '伙伴互动',
+    submenu: [
+      { label: '随机互动', click: chooseInteraction },
+      ...interactions.map(({ random, ...item }) => item),
+      { label: '回到默认布局', click: () => arrange('home') },
+    ],
+  };
+  const actions = [teamMenu, rosterMenu, { label: '编辑默认布局…', click: () => {
+    editingLayout = true;
+    send('edit-layout');
+  } }, { label: '自定义设置…', click: openSettings }];
+
+  if (actorIds.includes(id)) {
+    const current = config.presentation[id] ?? actorDefaults;
+    const update = (patch) => setConfig({ presentation: { ...config.presentation, [id]: { ...current, ...patch } } });
+    const mini = miniIds.includes(id);
+    const actorAction = (label, action) => ({ label, click: () => send('character-action', { id, action }) });
+    const chooseIdle = (idle) => {
+      update({ idle });
+      if (idle !== 'auto' && idle !== 'still') send('character-action', { id, action: idle });
+    };
+    actions.unshift(
+      toggle(id, actorLabels[id] + '登场'),
+      {
+        label: '外观与造型',
+        submenu: [
+          ...radioRows(appearanceChoices, current.appearance, (appearance) => update({ appearance })),
+          { type: 'separator' },
+          { label: '待机造型', submenu: radioRows(mini ? miniPoseChoices : poseChoices, current.pose, (pose) => update({ pose })) },
+        ],
+      },
+      {
+        label: '动作',
+        submenu: [
+          actorAction('喂甜甜圈', 'donut'), actorAction('喝咖啡', 'coffee'), actorAction('抛起来', 'toss'),
+          { type: 'separator' },
+          {
+            label: '待机动作',
+            submenu: mini ? radioRows(miniMotions, current.idle, chooseIdle) : [
+              ...radioRows(motionModes, current.idle, chooseIdle),
+              { label: '专属动作', submenu: radioRows(signatureMotions[id], current.idle, chooseIdle) },
+              ...motionGroups.map(({ label, choices }) => ({ label, submenu: radioRows(choices, current.idle, chooseIdle) })),
+            ],
+          },
+        ],
+      },
+      { label: '角色特效', type: 'checkbox', checked: current.effect, click: () => update({ effect: !current.effect }) },
+      ...(id === 'cat' ? [{
+        label: '彩虹形态',
+        submenu: radioRows(rainbowChoices, config.rainbow, (rainbow) => setConfig({ rainbow })),
+      }] : []),
+      {
+        label: '特效样式',
+        submenu: [
+          ...radioRows(symbolChoices, current.symbol, (symbol) => {
+            update({ symbol, effect: true });
+            if (current.effect) send('preview-effect', id);
+          }),
+          { label: '预览特效', enabled: current.effect, click: () => send('preview-effect', id) },
+        ],
+      },
+      { type: 'separator' },
+    );
+  } else {
+    actions.unshift({ label: '摆件造型', submenu: radioRows(habitatChoices, config.habitat, (habitat) => setConfig({ habitat })) });
+  }
+  const handlers = [];
+  const describe = (items) => items.map(({ click, submenu, ...entry }) => ({
+    ...entry,
+    ...(click && entry.enabled !== false ? { action: handlers.push(click) - 1 } : {}),
+    ...(submenu ? { submenu: describe(submenu) } : {}),
+  }));
+  activeMenu = handlers;
+  if (!stopMenuMouse) stopMenuMouse = watchMenuMouseDown(overlay, () => {
+    if (!activeMenu) return;
+    const pointer = screen.getCursorScreenPoint();
+    const bounds = overlay.getBounds();
+    if (pointer.x >= bounds.x && pointer.x < bounds.x + bounds.width
+      && pointer.y >= bounds.y && pointer.y < bounds.y + bounds.height) return;
+    const menu = activeMenu;
+    setImmediate(() => { if (activeMenu === menu) closeCompanionMenu(); });
+  });
+  stopDrop();
+  syncMouseInput();
+  send('menu-open', { entries: describe(actions), origin: { x, y } });
+}
+
+function closeCompanionMenu() {
+  if (!activeMenu) return;
+  activeMenu = null;
+  stopMenuMouse?.();
+  stopMenuMouse = null;
+  send('menu-close');
+  pollPointer();
+}
+
+function arrange(command) {
+  send('arrange', command);
+}
+
+function stopDrop() {
+  clearInterval(dropTimer);
+  dropTimer = undefined;
+  drop = null;
+}
+
+function hideOverlay() {
+  stopDrop();
+  if (overlay.isVisible()) overlay.hide();
+}
+
+function updateImageClip(layer = overlay.getNativeWindowHandle()) {
+  imageClip = clipImageFromWindow(layer, previewImage, imageClip);
+}
+
+function positionOverlay(next, animate = true) {
+  const previous = overlay.getBounds();
+  const floor = next.y + next.height;
+  if (animate && drop?.motion.to === floor) {
+    drop.target = next;
+    return;
+  }
+  stopDrop();
+  const from = previous.y + previous.height;
+  if (animate && overlay.isVisible() && !reducedMotion && floor - from >= 24) {
+    drop = { target: next, motion: startDrop(from, floor, performance.now()) };
+    dropTimer = setInterval(() => {
+      const { target, motion } = drop;
+      const frame = dropFrame(motion, performance.now());
+      overlay.setBounds({ ...target, y: frame.floor - target.height });
+      updateImageClip();
+      if (frame.done) stopDrop();
+    }, 16);
+    return;
+  }
+  if (Object.keys(next).some((key) => previous[key] !== next[key])) overlay.setBounds(next);
+}
+
+function attachClient(client) {
+  if (!client || client.handle === clientSession?.handle) return;
+  stopClientWatch?.();
+  clientSession = client;
+  lastHostTheme = null;
+  nextThemeSample = 0;
+  lastFrame = lastPlacement = null;
+  widthLimit = Infinity;
+  followingWindow = false;
+  stopClientWatch = watchClientWindow(client, placeOverlay);
+}
+
+function readPlacement(frame, sample) {
+  if (!sameRect(frame, lastFrame)) {
+    lastFrame = frame;
+    followingWindow = true;
+  }
+  const animate = !followingWindow;
+  const projected = lastPlacement && projectComposer(lastPlacement, frame, widthLimit);
+  // UI Automation can report the old renderer bounds after the native window has already resized.
+  const stale = followingWindow && sample && projected && !sameRect(projected.anchor, lastPlacement.anchor)
+    && sameRect(sample.anchor, lastPlacement.anchor);
+  if (sample && sameRect(sample.frame, frame) && !stale) {
+    lastPlacement = sample;
+    const left = sample.anchor.x - frame.x;
+    const right = frame.width - left - sample.anchor.width;
+    if (Math.min(left, right) > 32) widthLimit = sample.anchor.width;
+    followingWindow = false;
+    return { bounds: sample, animate };
+  }
+  // Keep the placement through preview and brief gaps in the tracked input geometry.
+  return { bounds: projected, animate: false };
+}
+
+function placeOverlay() {
+  if (!overlay || overlay.isDestroyed()) return;
+  if (clientSession && !isClientWindowOpen(clientSession)) {
+    app.quit();
+    return;
+  }
+
+  const foreground = foregroundClientRect();
+  if (activeMenu && foreground?.handle !== clientSession?.handle) closeCompanionMenu();
+  if (foreground) attachClient(foreground);
+  if (!clientSession && hostWindow && Date.now() >= nextHostSearch) {
+    nextHostSearch = Date.now() + 1000;
+    attachClient(findClientWindow(hostWindow));
+  }
+  if (!clientSession && !managed && Date.now() > waitingUntil) app.quit();
+  if (hostInForeground !== Boolean(foreground)) {
+    hostInForeground = Boolean(foreground);
+    if (!hostInForeground) {
+      capturing = false;
+      pointerHit = false;
+      pendingPointer = null;
+    }
+    syncMouseInput();
+  }
+  if (activeMenu || editingLayout || settingsWindow) syncTheme();
+  if (!clientSession || !isClientVisible(clientSession)) {
+    composer.read(null);
+    followingWindow = true;
+    stopDrop();
+    // The owner hides and restores its visible companion layer in the same operation.
+    if (!clientSession || !isClientMinimized(clientSession)) hideOverlay();
+    return;
+  }
+  const frame = clientFrame(clientSession);
+  if (!frame?.width || !frame.height) return;
+  const sample = composer.read(clientSession.handle, frame);
+  if (!composer.hasVisibleInput(clientSession.handle)) {
+    hideOverlay();
+    return;
+  }
+  previewImage = composer.imageBounds(clientSession.handle);
+  const layer = overlay.getNativeWindowHandle();
+  if (activeMenu) {
+    updateImageClip(layer);
+    return;
+  }
+  const { bounds, animate } = readPlacement(frame, sample);
+  if (!bounds) {
+    hideOverlay();
+    return;
+  }
+  if (capturing && overlay.isVisible()) {
+    updateImageClip(layer);
+    keepAboveClient(layer, clientSession);
+    return;
+  }
+
+  const anchor = screen.screenToDipRect(null, bounds.anchor);
+  const blocked = bounds.blocked && screen.screenToDipRect(null, bounds.blocked);
+  const work = screen.getDisplayMatching(anchor).workArea;
+  const next = companionBounds(anchor, work);
+  if (!next) {
+    hideOverlay();
+    return;
+  }
+  positionOverlay(next, animate);
+  updateImageClip(layer);
+  const obstacle = localObstacle(next, blocked);
+  const signature = JSON.stringify(obstacle);
+  if (signature !== lastObstacle) {
+    lastObstacle = signature;
+    send('composer-obstacle', obstacle);
+  }
+  keepAboveClient(layer, clientSession);
+  if (!isLayerVisible(layer)) {
+    overlay.showInactive();
+    keepAboveClient(layer, clientSession);
+  }
+}
+
+function isSender(event) {
+  return overlay && !overlay.isDestroyed() && event.sender === overlay.webContents
+    && event.senderFrame === overlay.webContents.mainFrame && event.senderFrame.url === overlayUrl;
+}
+
+function settingsSender(event) {
+  return settingsWindow && !settingsWindow.isDestroyed() && event.sender === settingsWindow.webContents
+    && event.senderFrame === settingsWindow.webContents.mainFrame && event.senderFrame.url === settingsUrl;
+}
+
+function installIpc() {
+  ipcMain.handle('get-theme', (event) => {
+    if (!isSender(event) && !settingsSender(event)) throw new Error('Unknown window');
+    syncTheme();
+    return currentTheme;
+  });
+  ipcMain.handle('get-settings', (event) => {
+    if (!settingsSender(event)) throw new Error('Unknown window');
+    send('settings-watch', true);
+    return { behavior: config.behavior, timings, weights, symbolWeights, presets };
+  });
+  ipcMain.handle('save-behavior', (event, value) => {
+    if (!settingsSender(event)) throw new Error('Unknown window');
+    return setConfig({ behavior: normalizeBehavior(value) }).behavior;
+  });
+  ipcMain.on('settings-toggle', (event) => { if (settingsSender(event)) send('team-action', 'togglePhase'); });
+  ipcMain.on('settings-close', (event) => { if (settingsSender(event)) settingsWindow.destroy(); });
+  ipcMain.on('cycle-status', (event, cycle) => {
+    if (isSender(event) && settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.webContents.send('cycle-status', cycle);
+  });
+  ipcMain.handle('get-config', (event) => {
+    if (isSender(event)) return config;
+    throw new Error('Unknown window');
+  });
+  ipcMain.handle('save-layout', (event, layout) => {
+    if (!isSender(event) || !editingLayout || !layout || !hostInForeground) throw new Error('Layout editing is inactive');
+    const next = setConfig({ positions: { ...config.positions, ...layout.positions }, stacks: layout.stacks, pot: layout.pot });
+    editingLayout = false;
+    return next;
+  });
+  ipcMain.on('cancel-layout', (event) => { if (isSender(event)) editingLayout = false; });
+  ipcMain.on('open-menu', (event, id, x, y, context) => {
+    if (isSender(event) && (id === null || actorIds.includes(id)) && Number.isFinite(x) && Number.isFinite(y)) {
+      openCompanionMenu(id, x, y, context);
+    }
+  });
+  ipcMain.on('menu-pick', (event, index) => {
+    if (!isSender(event) || !Number.isInteger(index)) return;
+    const activate = activeMenu?.[index];
+    if (!activate) return;
+    closeCompanionMenu();
+    activate();
+  });
+  ipcMain.on('menu-dismiss', (event) => { if (isSender(event)) closeCompanionMenu(); });
+  ipcMain.on('motion-preference', (event, reduced) => {
+    if (!isSender(event)) return;
+    reducedMotion = reduced === true;
+    if (reducedMotion && drop) {
+      stopDrop();
+      placeOverlay();
+    }
+  });
+  ipcMain.on('overlay-hit', (event, id, hit) => {
+    if (!isSender(event) || !pendingPointer || pendingPointer.id !== id) return;
+    const { point } = pendingPointer;
+    pendingPointer = null;
+    if (hit === true) {
+      const current = localPointer();
+      if (!current || Math.abs(current.x - point.x) > 3 || Math.abs(current.y - point.y) > 3) return;
+    }
+    pointerHit = hit === true;
+    syncMouseInput();
+  });
+  ipcMain.on('overlay-drag', (event, drag) => {
+    if (!isSender(event)) return;
+    capturing = hostInForeground && overlay.isVisible() && drag === true;
+    if (capturing && drop) stopDrop();
+    pollPointer();
+  });
+}
+
+if (!app.requestSingleInstanceLock() || process.argv.includes('--stop')) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, args) => {
+    if (args.includes('--stop')) app.quit();
+  });
+  app.on('window-all-closed', () => {});
+  app.on('before-quit', () => {
+    quitting = true;
+    stopMenuMouse?.();
+    stopMenuMouse = null;
+    stopClientWatch?.();
+    clearInterval(timer);
+    clearInterval(pointerTimer);
+    stopDrop();
+    composer.close();
+  });
+  app.whenReady().then(async () => {
+    Menu.setApplicationMenu(null);
+    protocol.handle('codex-pixel-companion', (request) => {
+      const url = new URL(request.url);
+      const vendor = url.pathname === '/vendor/dual-mascot-rig.js';
+      if (url.host !== 'app' || (!vendor && !pages.has(url.pathname))) return new Response(null, { status: 404 });
+      const file = vendor ? path.join(__dirname, url.pathname.slice(1))
+        : path.join(__dirname, 'renderer', url.pathname.slice(1));
+      return net.fetch(pathToFileURL(file).href);
+    });
+    configFile = path.join(app.getPath('userData'), 'config.json');
+    migrateLegacyConfig();
+    config = readConfig();
+    installIpc();
+    nativeTheme.on('updated', () => { lastHostTheme = null; syncTheme(true); });
+    await createOverlay();
+    timer = setInterval(placeOverlay, 40);
+    pointerTimer = setInterval(pollPointer, 16);
+    placeOverlay();
+  }).catch((error) => {
+    console.error(error);
+    app.quit();
+  });
+}

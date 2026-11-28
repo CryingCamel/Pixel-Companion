@@ -1,0 +1,285 @@
+.stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.stage .ag-v2-mascot-actor {
+  position: absolute;
+  inset: auto auto 0 0;
+  inline-size: 96px;
+  block-size: 84px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  appearance: none;
+  pointer-events: none !important;
+  touch-action: none;
+  cursor: grab;
+  transition: transform 220ms cubic-bezier(.22, 1, .36, 1);
+}
+
+.stage .ag-v2-mascot-actor::before {
+  content: "";
+  position: absolute;
+  inset: 43px 22px 0;
+  pointer-events: auto;
+}
+
+.stage .ag-v2-mascot-canvas {
+  display: block;
+  inline-size: 96px;
+  block-size: 84px;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.stage .ag-v2-mini-pile {
+  position: absolute;
+  inset: auto auto -10px 12px;
+  display: none;
+  align-items: flex-end;
+  block-size: 32px;
+  pointer-events: none;
+}
+
+.stage .ag-v2-mini-crab-canvas {
+  position: absolute;
+  inset: auto auto 0 0;
+  inline-size: 40px;
+  block-size: 32px;
+  image-rendering: pixelated;
+  touch-action: none;
+  transition: transform 120ms linear;
+}
+
+.stage :is([data-guided="1"], [data-direct="1"], [data-dragging="1"]) {
+  transition: none;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+.stage .ag-v2-mascot-actor[data-dragging="1"] canvas { will-change: transform; backface-visibility: hidden; }
+
+.stage :is(.ag-v2-mascot-actor, .ag-v2-mini-crab-canvas):is(:active, [data-direct="1"]) {
+  transition: none;
+}
+
+.stage :is(.ag-v2-mascot-actor, .ag-v2-mini-crab-canvas)[data-dragging="1"] {
+  cursor: grabbing;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage :is(.ag-v2-mascot-actor, .ag-v2-mini-crab-canvas) { transition: none; }
+}
+
+/* Keep the layered Windows surface under the pointer during a captured drag. */
+:root[data-pointer-drag] {
+  background: rgb(0 0 0 / 1.2%);
+}
+
+/* Original Obsidian Prism ground shadow, with the upstream sprite dimensions. */
+.stage .ag-v2-mascot-actor::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-end: 5px;
+  inline-size: 44px;
+  block-size: 8px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: radial-gradient(50% 50%, rgb(0 0 0 / 42%) 0%, rgb(0 0 0 / 16%) 58%, transparent);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.stage .ag-v2-mascot-canvas {
+  position: relative;
+  z-index: 1;
+}
+
+/* The original prop sprite is an independent drag target. */
+.stage .ag-v2-habitat-prop {
+  pointer-events: auto !important;
+  z-index: 14;
+  cursor: grab;
+  touch-action: none;
+}
+
+.stage .ag-v2-habitat-prop[data-dragging="1"] {
+  cursor: grabbing;
+}
+
+.stage .ag-v2-habitat-prop[data-returning="1"] {
+  transition: right 850ms cubic-bezier(.22, 1, .36, 1), bottom 850ms cubic-bezier(.22, 1, .36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage .ag-v2-habitat-prop[data-returning="1"] { transition: none; }
+}
+
+.stage .ag-v2-mascot-canvas,
+.stage .ag-v2-mini-crab-canvas,
+.stage .ag-v2-habitat-prop {
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 34%));
+}
+
+.stage [data-appearance="soft"] .ag-v2-mascot-canvas,
+.stage .ag-v2-mini-crab-canvas[data-appearance="soft"] {
+  filter: drop-shadow(0 0 2px rgb(169 202 255 / 95%))
+    drop-shadow(0 0 7px rgb(101 155 255 / 72%));
+}
+
+/* This panel belongs to the transparent companion surface. */
+:root[data-context-menu] {
+  background: rgb(0 0 0 / 1.2%);
+}
+
+#companion-menu {
+  position: fixed;
+  z-index: 60;
+  inline-size: max-content;
+  min-inline-size: 144px;
+  max-inline-size: calc(100vw - 10px);
+  max-block-size: calc(100vh - 10px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 5px 18px rgb(0 0 0 / 25%);
+  font: 13px/1.35 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  user-select: none;
+}
+
+#companion-menu button {
+  display: grid;
+  grid-template-columns: 14px 1fr 8px;
+  align-items: center;
+  column-gap: 7px;
+  inline-size: 100%;
+  min-block-size: 27px;
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  text-align: start;
+  font: inherit;
+  white-space: nowrap;
+}
+
+#companion-menu[data-compact] button { min-block-size: 24px; }
+
+#companion-menu button:enabled:is(:hover, :focus-visible),
+#companion-menu button[aria-checked="true"] {
+  background: var(--selection);
+  color: var(--strong);
+  box-shadow: inset 0 0 0 1px var(--selection-border);
+}
+
+#companion-menu button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+#companion-menu button:disabled { opacity: .47; }
+#companion-menu button::before { content: ""; grid-column: 1; grid-row: 1; }
+#companion-menu button > span { grid-column: 2; grid-row: 1; text-align: start; }
+#companion-menu button::after { grid-column: 3; grid-row: 1; }
+#companion-menu button[aria-checked="true"]::before {
+  color: var(--accent);
+  inline-size: 7px;
+  block-size: 4px;
+  justify-self: center;
+  margin-block-start: -2px;
+  border-inline-start: 1.5px solid;
+  border-block-end: 1.5px solid;
+  transform: rotate(-45deg);
+}
+
+#companion-menu button[data-branch]::after {
+  content: "";
+  inline-size: 4px;
+  block-size: 4px;
+  border-inline-end: 1px solid;
+  border-block-start: 1px solid;
+  transform: rotate(45deg);
+}
+
+#companion-menu button[data-back]::before {
+  inline-size: 4px;
+  block-size: 4px;
+  justify-self: center;
+  border-inline-start: 1px solid;
+  border-block-start: 1px solid;
+  transform: rotate(-45deg);
+}
+
+#companion-menu hr {
+  margin: 3px 4px;
+  border: 0;
+  border-block-start: 1px solid var(--rule);
+}
+
+:root[data-layout-editing] .stage::before {
+  content: "";
+  position: absolute;
+  inset: auto 14px 1px;
+  border-block-end: 1px dashed var(--muted);
+  pointer-events: none;
+}
+
+#layout-editor:not([hidden]) {
+  position: fixed;
+  z-index: 60;
+  inset-block-start: 8px;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  box-sizing: border-box;
+  inline-size: max-content;
+  max-inline-size: calc(100vw - 16px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 14px;
+  padding: 5px 6px 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: 13px/1.35 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+}
+
+#layout-instruction { margin: 0; }
+
+.layout-actions {
+  display: flex;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
+.layout-actions button {
+  min-block-size: 28px;
+  padding: 2px 9px;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#layout-cancel:hover { background: var(--selection); }
+#layout-save { background: var(--primary); color: var(--primary-text); }
+#layout-save:enabled:hover { background: var(--primary); }
+.layout-actions button:focus-visible { outline: 2px solid var(--accent); }
+.layout-actions button:disabled { opacity: .62; cursor: default; }
+#layout-status:empty { display: none; }
+#layout-status { flex-basis: 100%; color: var(--error); }
+

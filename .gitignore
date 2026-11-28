@@ -1,0 +1,28 @@
+# Dependencies & build caches
+node_modules/
+.npm/
+*.tsbuildinfo
+
+# Runtime state, PID locks & logs
+.daemon.pid
+.watch.pid
+.bundle-cache.json
+.patched-shortcuts.json
+.relaunch-prompt-state.json
+daemon.log
+watch.log
+*.log
+
+# Compiled Windows native helper binaries (built locally by Install.ps1)
+packages/codex/native/*.exe
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.tmp
+*.bak
+*.tgz
+*.zip

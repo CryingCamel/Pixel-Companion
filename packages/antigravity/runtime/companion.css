@@ -1,0 +1,751 @@
+/* Pixel Companion (Antigravity 插件) 独立样式表 — 零冲突 .ag-pc-* 命名空间 */
+
+[data-ag-pc-anchor="composer"] {
+  position: relative !important;
+  overflow: visible !important;
+}
+
+.ag-pc-stage {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(100% - 3px);
+  height: 270px;
+  z-index: 22;
+  overflow: visible;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  box-sizing: border-box;
+  transition: opacity 150ms ease;
+}
+
+.ag-pc-stage .ag-v2-mascot-actor {
+  position: absolute;
+  inset: auto auto 0 0;
+  inline-size: 96px;
+  block-size: 84px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  appearance: none;
+  pointer-events: none !important;
+  touch-action: none;
+  cursor: grab;
+  outline: none;
+  transition: transform 220ms cubic-bezier(.22, 1, .36, 1);
+}
+
+/* 精准交互热区：仅覆盖角色本体，不阻挡头顶聊天消息点击 */
+.ag-pc-stage .ag-v2-mascot-actor::before {
+  content: "";
+  position: absolute;
+  inset: 43px 22px 0;
+  pointer-events: auto;
+}
+
+/* 原始 Obsidian Prism 地面柔和投影 */
+.ag-pc-stage .ag-v2-mascot-actor::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-end: 5px;
+  inline-size: 44px;
+  block-size: 8px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: radial-gradient(50% 50%, rgb(0 0 0 / 42%) 0%, rgb(0 0 0 / 16%) 58%, transparent);
+  pointer-events: none;
+  z-index: 0;
+}
+
+html[data-ag-pc-theme="light"] .ag-pc-stage .ag-v2-mascot-actor::after,
+html[data-ag-cs-theme="light"] .ag-pc-stage .ag-v2-mascot-actor::after {
+  background: radial-gradient(50% 50%, rgb(15 23 42 / 22%) 0%, rgb(15 23 42 / 8%) 58%, transparent);
+}
+
+.ag-pc-stage .ag-v2-mascot-canvas {
+  position: relative;
+  z-index: 1;
+  display: block;
+  inline-size: 96px;
+  block-size: 84px;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.ag-pc-stage .ag-v2-mini-pile {
+  position: absolute;
+  inset: auto auto -10px 12px;
+  display: none;
+  align-items: flex-end;
+  block-size: 32px;
+  pointer-events: none;
+}
+
+.ag-pc-stage .ag-v2-mini-crab-canvas {
+  position: absolute;
+  inset: auto auto 0 0;
+  inline-size: 40px;
+  block-size: 32px;
+  image-rendering: pixelated;
+  touch-action: none;
+  transition: transform 120ms linear;
+}
+
+.ag-pc-stage [data-guided="1"] {
+  transition: transform 100ms linear;
+}
+
+.ag-pc-stage :is(.ag-v2-mascot-actor, .ag-v2-mini-crab-canvas):is(:active, [data-direct="1"]) {
+  transition: none !important;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.ag-pc-stage :is(.ag-v2-mascot-actor, .ag-v2-mini-crab-canvas)[data-dragging="1"] {
+  cursor: grabbing !important;
+  will-change: transform;
+}
+
+.ag-pc-stage .ag-v2-mascot-actor[data-dragging="1"] .ag-v2-mascot-canvas {
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.ag-pc-stage .ag-v2-habitat-prop[data-dragging="1"] {
+  cursor: grabbing !important;
+  will-change: right, bottom;
+}
+
+/* 摆件独立拖拽与平滑归位 */
+.ag-pc-stage .ag-v2-habitat-prop {
+  pointer-events: auto !important;
+  z-index: 14;
+  cursor: grab;
+  touch-action: none;
+}
+
+.ag-pc-stage .ag-v2-habitat-prop[data-dragging="1"] {
+  cursor: grabbing !important;
+}
+
+.ag-pc-stage .ag-v2-habitat-prop[data-returning="1"] {
+  transition: right 850ms cubic-bezier(.22, 1, .36, 1), bottom 850ms cubic-bezier(.22, 1, .36, 1);
+}
+
+/* 原版像素投影与淡蓝柔光外观 */
+.ag-pc-stage .ag-v2-mascot-canvas,
+.ag-pc-stage .ag-v2-mini-crab-canvas,
+.ag-pc-stage .ag-v2-habitat-prop {
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 34%));
+}
+
+.ag-pc-stage [data-appearance="soft"] .ag-v2-mascot-canvas,
+.ag-pc-stage .ag-v2-mini-crab-canvas[data-appearance="soft"] {
+  filter: drop-shadow(0 0 2px rgb(169 202 255 / 95%))
+    drop-shadow(0 0 7px rgb(101 155 255 / 72%));
+}
+
+/* 弹出菜单 / 模型选择器 / 决策卡片出现时退让与探头避让 */
+.ag-pc-stage[data-ag-pc-peek="1"],
+[data-testid="agent-input-box"][data-ag-pc-menu-open="1"] .ag-pc-stage,
+html[data-ag-cs-model-menu="1"] .ag-pc-stage,
+html[data-ag-pc-model-menu="1"] .ag-pc-stage,
+html[data-ag-pc-takeover-open="1"] .ag-pc-stage {
+  z-index: 8 !important;
+  pointer-events: none !important;
+  user-select: none !important;
+}
+
+.ag-pc-stage[data-ag-pc-peek="1"] :is(.ag-v2-mascot-actor, .ag-v2-mascot-actor::before, .ag-v2-mini-pile, .ag-v2-mini-crab-canvas, .ag-v2-habitat-prop, canvas),
+[data-testid="agent-input-box"][data-ag-pc-menu-open="1"] .ag-pc-stage :is(.ag-v2-mascot-actor, .ag-v2-mascot-actor::before, .ag-v2-mini-pile, .ag-v2-mini-crab-canvas, .ag-v2-habitat-prop, canvas),
+html[data-ag-cs-model-menu="1"] .ag-pc-stage :is(.ag-v2-mascot-actor, .ag-v2-mascot-actor::before, .ag-v2-mini-pile, .ag-v2-mini-crab-canvas, .ag-v2-habitat-prop, canvas),
+html[data-ag-pc-model-menu="1"] .ag-pc-stage :is(.ag-v2-mascot-actor, .ag-v2-mascot-actor::before, .ag-v2-mini-pile, .ag-v2-mini-crab-canvas, .ag-v2-habitat-prop, canvas),
+html[data-ag-pc-takeover-open="1"] .ag-pc-stage :is(.ag-v2-mascot-actor, .ag-v2-mascot-actor::before, .ag-v2-mini-pile, .ag-v2-mini-crab-canvas, .ag-v2-habitat-prop, canvas) {
+  pointer-events: none !important;
+  cursor: default !important;
+}
+
+.ag-pc-stage[data-ag-pc-peek="1"] .ag-v2-mini-pile,
+.ag-pc-stage[data-ag-pc-peek="1"] .ag-v2-mascot-actor::after {
+  opacity: 0 !important;
+}
+
+/* 当 Obsidian Prism 自带宠物关闭时，由本插件负责上方排队/接管卡片避让 */
+html[data-ag-pc-has-companion="1"]:not([data-ag-cs-has-crab="1"]) :is([data-testid="interaction-takeover-card"], [data-testid="side-question-panel"]) {
+  position: relative !important;
+  z-index: 12 !important;
+}
+
+html[data-ag-pc-has-companion="1"]:not([data-ag-cs-has-crab="1"]) [data-ag-pc-queued="1"] {
+  margin-bottom: 46px !important;
+  position: relative !important;
+  z-index: 12 !important;
+}
+
+html[data-ag-pc-has-companion="1"]:not([data-ag-cs-has-crab="1"]) [data-testid="agent-input-box"] > div[data-ag-pc-queued="1"] {
+  padding-bottom: 14px !important;
+}
+
+html[data-ag-pc-has-companion="1"]:not([data-ag-cs-has-crab="1"]) [data-ag-pc-takeover="1"] {
+  margin-bottom: 52px !important;
+  position: relative !important;
+  z-index: 12 !important;
+}
+
+/* 布局编辑模式基准虚线 */
+html[data-ag-pc-layout-editing="1"] .ag-pc-stage::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 1px;
+  border-block-end: 1px dashed light-dark(#667078, #a7b1ba);
+  pointer-events: none;
+}
+
+/* 亮/暗双主题语义令牌（随 Antigravity 客户端主题实时切换，绝不依赖易被 Prism 污染的通用选择器） */
+:root {
+  --ag-pc-scheme: light;
+  --ag-pc-bg: #fbfbfc;
+  --ag-pc-surface: #ffffff;
+  --ag-pc-sub-bg: #f5f7fb;
+  --ag-pc-border: #d4d7df;
+  --ag-pc-divider: #e4e6ec;
+  --ag-pc-text: #1c1e24;
+  --ag-pc-text-strong: #111318;
+  --ag-pc-text-muted: #525866;
+  --ag-pc-text-dim: #9ca3af;
+  --ag-pc-arrow: #525866;
+  --ag-pc-back-arrow: #3c4252;
+  --ag-pc-check: #1d4ed8;
+  --ag-pc-accent: #2563eb;
+  --ag-pc-accent-text: #1d4ed8;
+  --ag-pc-hover-bg: #eceff4;
+  --ag-pc-hover-shadow: inset 0 0 0 1px rgb(15 23 42 / 8%), 0 1px 3px rgb(15 23 42 / 10%);
+  --ag-pc-checked-bg: linear-gradient(180deg, #eff4fc 0%, #e4ecfa 100%);
+  --ag-pc-checked-shadow: inset 0 0 0 1px rgb(59 130 246 / 24%), 0 1px 3px rgb(15 23 42 / 12%);
+  --ag-pc-checked-hover-bg: linear-gradient(180deg, #e7effd 0%, #dae6fb 100%);
+  --ag-pc-checked-hover-shadow: inset 0 0 0 1px rgb(59 130 246 / 34%), 0 2px 5px rgb(15 23 42 / 14%);
+  --ag-pc-preset-bg: #ffffff;
+  --ag-pc-preset-border: #d5dae5;
+  --ag-pc-preset-hover-bg: #edf3fe;
+  --ag-pc-preset-hover-border: #93b4f5;
+  --ag-pc-primary-bg: #1f2430;
+  --ag-pc-primary-hover-bg: #33394a;
+  --ag-pc-primary-text: #ffffff;
+  --ag-pc-menu-shadow: 0 10px 28px rgb(0 0 0 / 26%), 0 2px 6px rgb(0 0 0 / 10%);
+  --ag-pc-modal-shadow: 0 20px 52px rgb(0 0 0 / 32%), 0 4px 14px rgb(0 0 0 / 12%);
+  --ag-pc-backdrop: rgb(15 23 42 / 42%);
+  --ag-pc-danger: #b42318;
+  --ag-pc-focus-ring: #5b82d6;
+}
+
+html[data-ag-pc-theme="dark"] {
+  --ag-pc-scheme: dark;
+  --ag-pc-bg: #1e2028;
+  --ag-pc-surface: #252833;
+  --ag-pc-sub-bg: #181a21;
+  --ag-pc-border: #393d4c;
+  --ag-pc-divider: #313544;
+  --ag-pc-text: #e6e9f2;
+  --ag-pc-text-strong: #ffffff;
+  --ag-pc-text-muted: #9ca4b8;
+  --ag-pc-text-dim: #6f778c;
+  --ag-pc-arrow: #9ca4b8;
+  --ag-pc-back-arrow: #c2c8d8;
+  --ag-pc-check: #7dd3fc;
+  --ag-pc-accent: #60a5fa;
+  --ag-pc-accent-text: #7dd3fc;
+  --ag-pc-hover-bg: #2e3240;
+  --ag-pc-hover-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%), 0 2px 6px rgb(0 0 0 / 28%);
+  --ag-pc-checked-bg: linear-gradient(180deg, #2a3954 0%, #223048 100%);
+  --ag-pc-checked-shadow: inset 0 0 0 1px rgb(96 165 250 / 38%), 0 2px 6px rgb(0 0 0 / 30%);
+  --ag-pc-checked-hover-bg: linear-gradient(180deg, #324466 0%, #283854 100%);
+  --ag-pc-checked-hover-shadow: inset 0 0 0 1px rgb(125 211 252 / 48%), 0 3px 8px rgb(0 0 0 / 34%);
+  --ag-pc-preset-bg: #262a36;
+  --ag-pc-preset-border: #3b4052;
+  --ag-pc-preset-hover-bg: #2c3a54;
+  --ag-pc-preset-hover-border: #60a5fa;
+  --ag-pc-primary-bg: #e6eaf5;
+  --ag-pc-primary-hover-bg: #ffffff;
+  --ag-pc-primary-text: #161820;
+  --ag-pc-menu-shadow: 0 12px 32px rgb(0 0 0 / 56%), 0 2px 8px rgb(0 0 0 / 34%);
+  --ag-pc-modal-shadow: 0 24px 60px rgb(0 0 0 / 64%), 0 6px 18px rgb(0 0 0 / 36%);
+  --ag-pc-backdrop: rgb(0 0 0 / 58%);
+  --ag-pc-danger: #fda29b;
+  --ag-pc-focus-ring: #7dd3fc;
+}
+
+/* 右键设置菜单（独立属性避免被 Obsidian Prism 全局 [role="menu"] / [role="menuitem*"] 样式覆盖） */
+#ag-pc-menu {
+  position: fixed !important;
+  z-index: 99999 !important;
+  color-scheme: var(--ag-pc-scheme) !important;
+  inline-size: max-content !important;
+  min-inline-size: 156px !important;
+  max-inline-size: calc(100vw - 16px) !important;
+  max-block-size: min(460px, calc(100vh - 16px)) !important;
+  overflow: auto !important;
+  box-sizing: border-box !important;
+  padding: 5px !important;
+  border: 1px solid var(--ag-pc-border) !important;
+  border-radius: 10px !important;
+  background: var(--ag-pc-bg) !important;
+  color: var(--ag-pc-text) !important;
+  box-shadow: var(--ag-pc-menu-shadow) !important;
+  font: 450 13px/1.35 "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif !important;
+  user-select: none !important;
+}
+
+#ag-pc-menu[hidden] {
+  display: none !important;
+}
+
+#ag-pc-menu .ag-pc-menu-item {
+  position: relative !important;
+  display: grid !important;
+  grid-template-columns: 16px minmax(0, 1fr) 10px !important;
+  align-items: center !important;
+  column-gap: 8px !important;
+  inline-size: 100% !important;
+  min-block-size: 28px !important;
+  margin: 1px 0 !important;
+  padding: 3px 8px !important;
+  border: 0 !important;
+  border-radius: 6px !important;
+  color: var(--ag-pc-text) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  text-align: start !important;
+  font: inherit !important;
+  white-space: nowrap !important;
+  cursor: pointer !important;
+  transition: background-color 110ms ease, box-shadow 110ms ease !important;
+}
+
+#ag-pc-menu[data-compact] .ag-pc-menu-item {
+  min-block-size: 25px !important;
+  padding: 2px 8px !important;
+}
+
+#ag-pc-menu .ag-pc-menu-item .ag-pc-menu-label {
+  grid-column: 2 !important;
+  display: block !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  color: inherit !important;
+}
+
+/* 已选中项：随主题保持高对比文字（亮色深黑 / 暗色亮白）+ 柔和选中底色与立体阴影 */
+#ag-pc-menu .ag-pc-menu-item[data-checked="true"] {
+  color: var(--ag-pc-text-strong) !important;
+  font-weight: 560 !important;
+  background: var(--ag-pc-checked-bg) !important;
+  box-shadow: var(--ag-pc-checked-shadow) !important;
+}
+
+/* 悬停 / 键盘聚焦态：随主题保持高对比文字 + 柔和底色与微阴影 */
+#ag-pc-menu .ag-pc-menu-item:enabled:is(:hover, :focus-visible) {
+  color: var(--ag-pc-text-strong) !important;
+  background: var(--ag-pc-hover-bg) !important;
+  box-shadow: var(--ag-pc-hover-shadow) !important;
+}
+
+#ag-pc-menu .ag-pc-menu-item[data-checked="true"]:enabled:is(:hover, :focus-visible) {
+  color: var(--ag-pc-text-strong) !important;
+  background: var(--ag-pc-checked-hover-bg) !important;
+  box-shadow: var(--ag-pc-checked-hover-shadow) !important;
+}
+
+#ag-pc-menu .ag-pc-menu-item:focus-visible {
+  outline: 1.5px solid var(--ag-pc-focus-ring) !important;
+  outline-offset: -1px !important;
+}
+
+#ag-pc-menu .ag-pc-menu-item:disabled {
+  opacity: .45 !important;
+  cursor: default !important;
+}
+
+/* 第 1 列：统一占位，保证所有行文字左边缘严格对齐 */
+#ag-pc-menu .ag-pc-menu-item::before {
+  content: "" !important;
+  grid-column: 1 !important;
+  display: block !important;
+  position: static !important;
+  justify-self: center !important;
+  align-self: center !important;
+  inline-size: 0 !important;
+  block-size: 0 !important;
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+#ag-pc-menu .ag-pc-menu-item[data-checked="true"]::before {
+  inline-size: 8px !important;
+  block-size: 4.5px !important;
+  margin-block-start: -2px !important;
+  border-inline-start: 1.8px solid var(--ag-pc-check) !important;
+  border-block-end: 1.8px solid var(--ag-pc-check) !important;
+  transform: rotate(-45deg) !important;
+}
+
+#ag-pc-menu .ag-pc-menu-item[data-back]::before {
+  inline-size: 5px !important;
+  block-size: 5px !important;
+  margin-inline-start: 2px !important;
+  border-inline-start: 1.6px solid var(--ag-pc-back-arrow) !important;
+  border-block-start: 1.6px solid var(--ag-pc-back-arrow) !important;
+  transform: rotate(-45deg) !important;
+}
+
+/* 第 3 列：子菜单右箭头 */
+#ag-pc-menu .ag-pc-menu-item[data-branch]::after {
+  content: "" !important;
+  grid-column: 3 !important;
+  display: block !important;
+  position: static !important;
+  justify-self: center !important;
+  align-self: center !important;
+  inline-size: 5px !important;
+  block-size: 5px !important;
+  border-inline-end: 1.6px solid var(--ag-pc-arrow) !important;
+  border-block-start: 1.6px solid var(--ag-pc-arrow) !important;
+  background: none !important;
+  transform: rotate(45deg) !important;
+}
+
+#ag-pc-menu .ag-pc-menu-sep {
+  margin: 4px 6px !important;
+  height: 1px !important;
+  border: 0 !important;
+  background: var(--ag-pc-divider) !important;
+}
+
+/* 顶部默认布局编辑控制条 */
+#ag-pc-layout-editor {
+  position: fixed !important;
+  z-index: 99999 !important;
+  color-scheme: var(--ag-pc-scheme) !important;
+  inset-block-start: 14px !important;
+  inset-inline-start: 50% !important;
+  translate: -50% 0 !important;
+  box-sizing: border-box !important;
+  inline-size: max-content !important;
+  max-inline-size: calc(100vw - 24px) !important;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 5px 14px !important;
+  padding: 6px 8px 6px 14px !important;
+  border: 1px solid var(--ag-pc-border) !important;
+  border-radius: 10px !important;
+  background: var(--ag-pc-bg) !important;
+  color: var(--ag-pc-text) !important;
+  box-shadow: var(--ag-pc-menu-shadow) !important;
+  font: 13px/1.35 "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif !important;
+  user-select: none !important;
+}
+
+#ag-pc-layout-editor[hidden] {
+  display: none !important;
+}
+
+#ag-pc-layout-instruction {
+  margin: 0 !important;
+  color: var(--ag-pc-text) !important;
+}
+
+#ag-pc-layout-editor .ag-pc-layout-actions {
+  display: flex !important;
+  gap: 4px !important;
+  margin-inline-start: auto !important;
+}
+
+#ag-pc-layout-editor .ag-pc-layout-actions button {
+  min-block-size: 28px !important;
+  padding: 2px 10px !important;
+  border: 0 !important;
+  border-radius: 5px !important;
+  color: var(--ag-pc-text) !important;
+  background: transparent !important;
+  font: inherit !important;
+  white-space: nowrap !important;
+  cursor: pointer !important;
+}
+
+#ag-pc-layout-cancel:hover {
+  background: var(--ag-pc-hover-bg) !important;
+  color: var(--ag-pc-text-strong) !important;
+}
+
+#ag-pc-layout-save {
+  background: var(--ag-pc-primary-bg) !important;
+  color: var(--ag-pc-primary-text) !important;
+}
+
+#ag-pc-layout-save:enabled:hover {
+  background: var(--ag-pc-primary-hover-bg) !important;
+}
+
+#ag-pc-layout-editor button:focus-visible {
+  outline: 2px solid var(--ag-pc-focus-ring) !important;
+}
+
+#ag-pc-layout-editor button:disabled {
+  opacity: .55 !important;
+  cursor: default !important;
+}
+
+#ag-pc-layout-status:empty {
+  display: none !important;
+}
+
+#ag-pc-layout-status {
+  flex-basis: 100% !important;
+  font-size: 12px !important;
+  color: var(--ag-pc-danger) !important;
+}
+
+/* 自定义行为与概率设置弹窗（随客户端亮暗主题实时自适应） */
+#ag-pc-settings-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 100000 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 16px !important;
+  background: var(--ag-pc-backdrop) !important;
+  backdrop-filter: blur(4px) !important;
+  box-sizing: border-box !important;
+}
+
+#ag-pc-settings-backdrop[hidden] {
+  display: none !important;
+}
+
+#ag-pc-settings-modal {
+  color-scheme: var(--ag-pc-scheme) !important;
+  width: min(560px, calc(100vw - 32px)) !important;
+  max-height: min(680px, calc(100vh - 36px)) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  border: 1px solid var(--ag-pc-border) !important;
+  border-radius: 14px !important;
+  background: var(--ag-pc-bg) !important;
+  color: var(--ag-pc-text) !important;
+  box-shadow: var(--ag-pc-modal-shadow) !important;
+  font: 450 13px/1.45 "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif !important;
+  overflow: hidden !important;
+  user-select: none !important;
+}
+
+.ag-pc-set-header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  padding: 13px 16px !important;
+  border-bottom: 1px solid var(--ag-pc-divider) !important;
+  background: var(--ag-pc-surface) !important;
+}
+
+.ag-pc-set-title {
+  margin: 0 !important;
+  font-size: 14.5px !important;
+  font-weight: 650 !important;
+  color: var(--ag-pc-text-strong) !important;
+}
+
+.ag-pc-set-close {
+  width: 28px !important;
+  height: 28px !important;
+  border: 0 !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  color: var(--ag-pc-text-muted) !important;
+  font-size: 18px !important;
+  line-height: 1 !important;
+  cursor: pointer !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+.ag-pc-set-close:hover {
+  background: var(--ag-pc-hover-bg) !important;
+  color: var(--ag-pc-text-strong) !important;
+}
+
+.ag-pc-set-presets {
+  display: flex !important;
+  align-items: center !important;
+  flex-wrap: wrap !important;
+  gap: 6px !important;
+  padding: 10px 16px !important;
+  background: var(--ag-pc-sub-bg) !important;
+  border-bottom: 1px solid var(--ag-pc-divider) !important;
+}
+
+.ag-pc-set-presets-label {
+  font-size: 12px !important;
+  color: var(--ag-pc-text-muted) !important;
+  margin-right: 4px !important;
+}
+
+.ag-pc-preset-btn {
+  padding: 4px 10px !important;
+  border: 1px solid var(--ag-pc-preset-border) !important;
+  border-radius: 999px !important;
+  background: var(--ag-pc-preset-bg) !important;
+  color: var(--ag-pc-text) !important;
+  font: 500 12px/1.3 inherit !important;
+  cursor: pointer !important;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%) !important;
+  transition: background-color 110ms ease, border-color 110ms ease, box-shadow 110ms ease !important;
+}
+
+.ag-pc-preset-btn:hover {
+  background: var(--ag-pc-preset-hover-bg) !important;
+  border-color: var(--ag-pc-preset-hover-border) !important;
+  color: var(--ag-pc-text-strong) !important;
+}
+
+.ag-pc-set-body {
+  padding: 14px 16px !important;
+  overflow-y: auto !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 14px !important;
+}
+
+.ag-pc-set-section {
+  padding: 12px 14px !important;
+  border: 1px solid var(--ag-pc-divider) !important;
+  border-radius: 10px !important;
+  background: var(--ag-pc-surface) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+}
+
+.ag-pc-set-section-head {
+  display: flex !important;
+  align-items: baseline !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+}
+
+.ag-pc-set-section-title {
+  margin: 0 !important;
+  font-size: 13px !important;
+  font-weight: 650 !important;
+  color: var(--ag-pc-text-strong) !important;
+}
+
+.ag-pc-set-section-hint {
+  font-size: 11.5px !important;
+  color: var(--ag-pc-text-muted) !important;
+}
+
+.ag-pc-slider-row {
+  display: grid !important;
+  grid-template-columns: 142px minmax(0, 1fr) 74px !important;
+  align-items: center !important;
+  gap: 10px !important;
+}
+
+.ag-pc-slider-name {
+  font-size: 12.5px !important;
+  color: var(--ag-pc-text) !important;
+  white-space: nowrap !important;
+}
+
+.ag-pc-slider-input {
+  width: 100% !important;
+  margin: 0 !important;
+  accent-color: var(--ag-pc-accent) !important;
+  cursor: pointer !important;
+}
+
+.ag-pc-slider-val {
+  text-align: right !important;
+  font-size: 12px !important;
+  font-variant-numeric: tabular-nums !important;
+  font-weight: 600 !important;
+  color: var(--ag-pc-accent-text) !important;
+  white-space: nowrap !important;
+}
+
+.ag-pc-slider-val[data-off="1"] {
+  color: var(--ag-pc-text-dim) !important;
+  font-weight: 450 !important;
+}
+
+.ag-pc-set-footer {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  padding: 11px 16px !important;
+  border-top: 1px solid var(--ag-pc-divider) !important;
+  background: var(--ag-pc-surface) !important;
+}
+
+.ag-pc-set-phase-box {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  min-width: 0 !important;
+}
+
+.ag-pc-set-phase-text {
+  font-size: 12px !important;
+  color: var(--ag-pc-text-muted) !important;
+  white-space: nowrap !important;
+}
+
+.ag-pc-set-footer-actions {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+}
+
+.ag-pc-set-btn {
+  min-height: 30px !important;
+  padding: 4px 12px !important;
+  border: 1px solid var(--ag-pc-border) !important;
+  border-radius: 7px !important;
+  background: var(--ag-pc-surface) !important;
+  color: var(--ag-pc-text) !important;
+  font: 500 12.5px/1.3 inherit !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+}
+
+.ag-pc-set-btn:hover {
+  background: var(--ag-pc-hover-bg) !important;
+  color: var(--ag-pc-text-strong) !important;
+}
+
+.ag-pc-set-btn-primary {
+  border-color: var(--ag-pc-primary-bg) !important;
+  background: var(--ag-pc-primary-bg) !important;
+  color: var(--ag-pc-primary-text) !important;
+}
+
+.ag-pc-set-btn-primary:hover {
+  background: var(--ag-pc-primary-hover-bg) !important;
+  border-color: var(--ag-pc-primary-hover-bg) !important;
+  color: var(--ag-pc-primary-text) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-pc-stage :is(.ag-v2-mascot-actor, .ag-v2-mini-crab-canvas),
+  .ag-pc-stage .ag-v2-habitat-prop[data-returning="1"] {
+    transition: none !important;
+  }
+}

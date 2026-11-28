@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Prism 编程伙伴浮窗</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="stage.css">
+  <script defer src="theme.js"></script>
+  <script defer src="vendor/dual-mascot-rig.js"></script>
+  <script defer src="stage.js"></script>
+  <script defer src="overlay.js"></script>
+</head>
+<body>
+  <main id="stage" class="stage" aria-label="像素伙伴"></main>
+  <div id="companion-menu" role="menu" aria-label="伙伴设置" hidden></div>
+  <section id="layout-editor" aria-labelledby="layout-instruction" hidden>
+    <p id="layout-instruction">拖动伙伴和摆件排布局</p>
+    <div class="layout-actions">
+      <button type="button" id="layout-cancel">取消</button>
+      <button type="button" id="layout-save">保存布局</button>
+    </div>
+    <output id="layout-status" role="status"></output>
+  </section>
+</body>
+</html>

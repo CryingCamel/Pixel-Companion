@@ -1,0 +1,60 @@
+{
+  "name": "dsh-pixel-companion",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Pixel Companion for DeepSeek Harness: seven pixel mascots living above the composer, reacting to typing, streaming and model switches.",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "deepseek",
+    "cordis",
+    "pixel-companion",
+    "mascot"
+  ],
+  "author": "cryingcamel",
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/CryingCamel/Pixel-Companion#readme",
+  "bugs": {
+    "url": "https://github.com/CryingCamel/Pixel-Companion/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CryingCamel/Pixel-Companion.git",
+    "directory": "packages/dsh"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "runtime",
+    "vendor",
+    "config.default.json",
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
+    "README.md",
+    "Install.ps1",
+    "Uninstall.ps1",
+    "tools"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    }
+  }
+}

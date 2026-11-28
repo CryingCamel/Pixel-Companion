@@ -1,0 +1,7 @@
+{
+  "name": "pixel-companion",
+  "displayName": "Pixel Companion",
+  "description": "Google Antigravity 像素伙伴插件（独立衍生自 Obsidian Prism）：在输入框上沿呈现 Clawd 螃蟹、小紫猫、GPT 白龙、DeepSeek 蓝鲸与三只迷你蟹，支持 60fps 丝滑位移、逐只外观与动作配置、自定义概率面板、亮暗主题自适应右键菜单及聊天框实时联动。",
+  "version": "1.0.0",
+  "logo": "assets/logo.svg"
+}
