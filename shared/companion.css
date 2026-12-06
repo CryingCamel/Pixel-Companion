@@ -1,4 +1,4 @@
-/* Pixel Companion (Antigravity 插件) 独立样式表 — 零冲突 .ag-pc-* 命名空间 */
+/* Pixel Companion 共享样式表（Antigravity & DeepSeek Harness 共用） — 零冲突 .ag-pc-* 命名空间 */
 
 [data-ag-pc-anchor="composer"] {
   position: relative !important;
@@ -60,8 +60,14 @@
 }
 
 html[data-ag-pc-theme="light"] .ag-pc-stage .ag-v2-mascot-actor::after,
+html[data-pc-theme="light"] .ag-pc-stage .ag-v2-mascot-actor::after,
 html[data-ag-cs-theme="light"] .ag-pc-stage .ag-v2-mascot-actor::after {
   background: radial-gradient(50% 50%, rgb(15 23 42 / 22%) 0%, rgb(15 23 42 / 8%) 58%, transparent);
+}
+
+html[data-ag-pc-theme="dark"] .ag-pc-stage .ag-v2-mascot-actor::after,
+html[data-pc-theme="dark"] .ag-pc-stage .ag-v2-mascot-actor::after {
+  background: radial-gradient(50% 50%, rgb(0 0 0 / 52%) 0%, rgb(0 0 0 / 20%) 58%, transparent);
 }
 
 .ag-pc-stage .ag-v2-mascot-canvas {
@@ -147,9 +153,18 @@ html[data-ag-cs-theme="light"] .ag-pc-stage .ag-v2-mascot-actor::after {
     drop-shadow(0 0 7px rgb(101 155 255 / 72%));
 }
 
+html[data-ag-pc-theme="dark"] .ag-pc-stage [data-appearance="soft"] .ag-v2-mascot-canvas,
+html[data-ag-pc-theme="dark"] .ag-pc-stage .ag-v2-mini-crab-canvas[data-appearance="soft"],
+html[data-pc-theme="dark"] .ag-pc-stage [data-appearance="soft"] .ag-v2-mascot-canvas,
+html[data-pc-theme="dark"] .ag-pc-stage .ag-v2-mini-crab-canvas[data-appearance="soft"] {
+  filter: drop-shadow(0 0 2px rgb(186 214 255 / 78%))
+    drop-shadow(0 0 9px rgb(96 165 250 / 55%));
+}
+
 /* 弹出菜单 / 模型选择器 / 决策卡片出现时退让与探头避让 */
 .ag-pc-stage[data-ag-pc-peek="1"],
 [data-testid="agent-input-box"][data-ag-pc-menu-open="1"] .ag-pc-stage,
+[data-composer-card][data-ag-pc-menu-open="1"] .ag-pc-stage,
 html[data-ag-cs-model-menu="1"] .ag-pc-stage,
 html[data-ag-pc-model-menu="1"] .ag-pc-stage,
 html[data-ag-pc-takeover-open="1"] .ag-pc-stage {
@@ -160,6 +175,7 @@ html[data-ag-pc-takeover-open="1"] .ag-pc-stage {
 
 .ag-pc-stage[data-ag-pc-peek="1"] :is(.ag-v2-mascot-actor, .ag-v2-mascot-actor::before, .ag-v2-mini-pile, .ag-v2-mini-crab-canvas, .ag-v2-habitat-prop, canvas),
 [data-testid="agent-input-box"][data-ag-pc-menu-open="1"] .ag-pc-stage :is(.ag-v2-mascot-actor, .ag-v2-mascot-actor::before, .ag-v2-mini-pile, .ag-v2-mini-crab-canvas, .ag-v2-habitat-prop, canvas),
+[data-composer-card][data-ag-pc-menu-open="1"] .ag-pc-stage :is(.ag-v2-mascot-actor, .ag-v2-mascot-actor::before, .ag-v2-mini-pile, .ag-v2-mini-crab-canvas, .ag-v2-habitat-prop, canvas),
 html[data-ag-cs-model-menu="1"] .ag-pc-stage :is(.ag-v2-mascot-actor, .ag-v2-mascot-actor::before, .ag-v2-mini-pile, .ag-v2-mini-crab-canvas, .ag-v2-habitat-prop, canvas),
 html[data-ag-pc-model-menu="1"] .ag-pc-stage :is(.ag-v2-mascot-actor, .ag-v2-mascot-actor::before, .ag-v2-mini-pile, .ag-v2-mini-crab-canvas, .ag-v2-habitat-prop, canvas),
 html[data-ag-pc-takeover-open="1"] .ag-pc-stage :is(.ag-v2-mascot-actor, .ag-v2-mascot-actor::before, .ag-v2-mini-pile, .ag-v2-mini-crab-canvas, .ag-v2-habitat-prop, canvas) {
@@ -240,7 +256,8 @@ html[data-ag-pc-layout-editing="1"] .ag-pc-stage::before {
   --ag-pc-focus-ring: #5b82d6;
 }
 
-html[data-ag-pc-theme="dark"] {
+html[data-ag-pc-theme="dark"],
+html[data-pc-theme="dark"] {
   --ag-pc-scheme: dark;
   --ag-pc-bg: #1e2028;
   --ag-pc-surface: #252833;

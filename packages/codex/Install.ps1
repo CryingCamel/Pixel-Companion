@@ -24,8 +24,15 @@ $files = @(
     'renderer/settings.html', 'renderer/settings.css', 'renderer/settings.js', 'renderer/theme.css', 'renderer/theme.js',
     'vendor/dual-mascot-rig.js', 'native/build.cjs', 'native/ComposerBounds.cs', 'native/FollowCodex.cs'
 )
+$sharedRig = Join-Path (Split-Path -Parent (Split-Path -Parent $source)) 'shared\dual-mascot-rig.js'
+function Resolve-SourceFile([string]$rel) {
+    $local = Join-Path $source $rel
+    if (Test-Path -LiteralPath $local) { return $local }
+    if ($rel -eq 'vendor/dual-mascot-rig.js' -and (Test-Path -LiteralPath $sharedRig)) { return $sharedRig }
+    throw "Missing required source file: $rel"
+}
 $contents = foreach ($file in $files) {
-    (Get-FileHash -LiteralPath (Join-Path $source $file) -Algorithm SHA256).Hash
+    (Get-FileHash -LiteralPath (Resolve-SourceFile $file) -Algorithm SHA256).Hash
 }
 $fingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(
     [Text.Encoding]::UTF8.GetBytes(($contents -join ':')))).Substring(0, 12).ToLowerInvariant()
@@ -40,7 +47,7 @@ if (!(Test-Path -LiteralPath $ready) -or !(Test-Path -LiteralPath $watcher) -or 
     foreach ($file in $files) {
         $target = Join-Path $runtime $file
         New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
-        Copy-Item -LiteralPath (Join-Path $source $file) -Destination $target -Force
+        Copy-Item -LiteralPath (Resolve-SourceFile $file) -Destination $target -Force
     }
     Push-Location -LiteralPath $runtime
     try {

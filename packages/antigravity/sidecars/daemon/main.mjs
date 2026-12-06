@@ -1,10 +1,9 @@
 /**
  * Pixel Companion 原生 Sidecar 守护进程（sidecars/daemon/main.mjs）
  * - 零外部依赖，使用 Node >= 22 内置 fetch 与 WebSocket
- * - 自动发现 Antigravity DevToolsActivePort 并连接符合条件的主窗口
- * - 通过 Page.addScriptToEvaluateOnNewDocument + Runtime.evaluate 实现零 ASAR 热注入与刷新持久
- * - 通过 Runtime.addBinding (__agPixelCompanionCall) 实现右键菜单与布局编辑配置原子持久化及多窗口同步
- * - 进程终止/插件禁用时自动清理页面 DOM，做到开关无缝切换
+ * - 启动时一次性加载并缓存源码与哈希，滑块保存仅推送 <1KB 轻量配置补丁并防抖刷新重载脚本
+ * - 非宿主页面加入活动会话忽略表，避免 2.5s 死循环重连与重复求值
+ * - 自适应 CDP 轮询退避（已连接稳定态 15s，断连/搜寻态 2.5s），日志自动截断防无限膨胀
  */
 
 import fs from 'node:fs';
@@ -16,6 +15,17 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
+const SHARED_DIR = path.resolve(ROOT_DIR, '..', '..', 'shared');
+
+function resolveAsset(localRel, sharedRel) {
+  const localPath = path.join(ROOT_DIR, localRel);
+  if (fs.existsSync(localPath)) return localPath;
+  if (sharedRel) {
+    const sharedPath = path.join(SHARED_DIR, sharedRel);
+    if (fs.existsSync(sharedPath)) return sharedPath;
+  }
+  return localPath;
+}
 
 const IS_WIN = process.platform === 'win32';
 const IS_MAC = process.platform === 'darwin';
@@ -27,33 +37,44 @@ const APP_DATA = IS_MAC
 
 const PORT_FILE = path.join(APP_DATA, 'Antigravity', 'DevToolsActivePort');
 const CONFIG_FILE = path.join(os.homedir(), '.gemini', 'config', 'pixel-companion.json');
-const CODEX_LEGACY_CONFIG = path.join(APP_DATA, 'Prism Companion', 'config.json');
-const DEFAULT_CONFIG_FILE = path.join(ROOT_DIR, 'config.default.json');
+const CODEX_CONFIG_CANDIDATES = [
+  path.join(APP_DATA, 'Codex Pixel Companion', 'config.json'),
+  path.join(APP_DATA, 'Prism Companion', 'config.json'),
+];
+const DEFAULT_CONFIG_FILE = resolveAsset('config.default.json', 'config.default.json');
 const PID_FILE = path.join(ROOT_DIR, '.daemon.pid');
 const LOG_FILE = path.join(ROOT_DIR, 'daemon.log');
+const LOG_MAX_BYTES = 131072;
 const BINDING_NAME = '__agPixelCompanionCall';
-const PLUGIN_VERSION = '1.0.0';
+const PLUGIN_VERSION = '1.1.0';
 
-const RIG_PATH = path.join(ROOT_DIR, 'vendor', 'dual-mascot-rig.js');
-const CSS_PATH = path.join(ROOT_DIR, 'runtime', 'companion.css');
-const RUNTIME_PATH = path.join(ROOT_DIR, 'runtime', 'companion-runtime.js');
+const RIG_PATH = resolveAsset(path.join('vendor', 'dual-mascot-rig.js'), 'dual-mascot-rig.js');
+const UI_PATH = resolveAsset(path.join('runtime', 'companion-ui.js'), 'companion-ui.js');
+const HOST_PATH = resolveAsset(path.join('runtime', 'host-antigravity.js'), null);
+const CSS_PATH = resolveAsset(path.join('runtime', 'companion.css'), 'companion.css');
 
 const REMOVE_EXPRESSION = `(() => {
   try { window.__agPixelCompanionRuntime?.destroy?.(); } catch {}
   try { delete globalThis.__agPixelCompanionBoot; } catch {}
+  try { delete globalThis.__agPixelCompanionCore; } catch {}
   return { ok: true, status: 'removed' };
 })()`;
 
+let logWrites = 0;
 function log(msg) {
-  const line = `[${new Date().toISOString()}] ${msg}`;
+  const line = `[${new Date().toISOString()}] ${msg}\n`;
   try {
-    fs.appendFileSync(LOG_FILE, line + '\n', 'utf8');
+    if (++logWrites % 40 === 0 && fs.existsSync(LOG_FILE)) {
+      const sz = fs.statSync(LOG_FILE).size;
+      if (sz > LOG_MAX_BYTES) {
+        const tail = fs.readFileSync(LOG_FILE, 'utf8').slice(-32768);
+        fs.writeFileSync(LOG_FILE, tail, 'utf8');
+      }
+    }
+    fs.appendFileSync(LOG_FILE, line, 'utf8');
   } catch {}
 }
 
-/**
- * 原子写入 JSON 文本（防符号链接与 Windows 句柄短暂占用）
- */
 function writeFileAtomicSync(targetPath, content) {
   const resolved = path.resolve(targetPath);
   const dir = path.dirname(resolved);
@@ -87,17 +108,16 @@ function writeFileAtomicSync(targetPath, content) {
   }
 }
 
-/**
- * 读取配置；若本地插件配置尚不存在，则依次尝试迁移 Codex Pixel Companion 配置或加载随包默认配置
- */
 function readConfig() {
   try {
     if (!fs.existsSync(CONFIG_FILE)) {
-      if (fs.existsSync(CODEX_LEGACY_CONFIG)) {
-        const legacy = JSON.parse(fs.readFileSync(CODEX_LEGACY_CONFIG, 'utf8'));
-        writeFileAtomicSync(CONFIG_FILE, JSON.stringify(legacy, null, 2) + '\n');
-        log(`[config] migrated legacy Codex config -> ${CONFIG_FILE}`);
-        return legacy;
+      for (const candidate of CODEX_CONFIG_CANDIDATES) {
+        if (fs.existsSync(candidate)) {
+          const legacy = JSON.parse(fs.readFileSync(candidate, 'utf8'));
+          writeFileAtomicSync(CONFIG_FILE, JSON.stringify(legacy, null, 2) + '\n');
+          log(`[config] migrated Codex config -> ${CONFIG_FILE}`);
+          return legacy;
+        }
       }
       if (fs.existsSync(DEFAULT_CONFIG_FILE)) {
         const bundled = JSON.parse(fs.readFileSync(DEFAULT_CONFIG_FILE, 'utf8'));
@@ -152,44 +172,25 @@ function isEligibleTarget(target) {
   const title = String(target.title || '').trim();
   if (!url) return false;
   const lowUrl = url.toLowerCase();
-  if (
-    lowUrl.startsWith('devtools://') ||
-    lowUrl.startsWith('data:') ||
-    lowUrl.startsWith('about:') ||
-    lowUrl.startsWith('chrome:') ||
-    lowUrl.startsWith('chrome-extension:') ||
-    lowUrl.startsWith('edge:') ||
-    lowUrl.startsWith('blob:') ||
-    lowUrl.startsWith('plugin:')
-  ) {
-    return false;
-  }
+  if (/^(?:devtools|data|about|chrome|chrome-extension|edge|blob|plugin):/.test(lowUrl)) return false;
   if (/^(?:untitled|launchpad)$/i.test(title) || /\/launchpad(?:\.html)?(?:[?#]|$)/i.test(lowUrl)) return false;
   if (lowUrl.startsWith('vscode-file://') || lowUrl.startsWith('app://')) return true;
-  if (lowUrl.startsWith('file://')) {
-    return /workbench|antigravity/i.test(lowUrl) || /\bantigravity\b/i.test(title);
-  }
+  if (lowUrl.startsWith('file://')) return /workbench|antigravity/i.test(lowUrl) || /\bantigravity\b/i.test(title);
   const m = /^(https?):\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(\/[^?#]*)?(?:[?#]|$)/i.exec(url);
   if (!m) return false;
   const pathname = (m[3] || '/').toLowerCase();
   if (/^\/(?:viewer(?:\/|$)|sandbox(?:\/|$)|stream(?:\/|$)|api(?:\/|$))/.test(pathname)) return false;
   if (/\bantigravity\b/i.test(title)) return true;
-  if (m[1].toLowerCase() === 'https' && (!title || /^127\.0\.0\.1(?::\d+)?/.test(title))) return true;
-  return false;
+  return m[1].toLowerCase() === 'https' && (!title || /^127\.0\.0\.1(?::\d+)?/.test(title));
 }
 
 async function listEligiblePages(port) {
-  const res = await fetch(`http://127.0.0.1:${port}/json/list`, {
-    signal: AbortSignal.timeout(2500),
-  });
+  const res = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(2500) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const targets = await res.json();
   return Array.isArray(targets) ? targets.filter(isEligibleTarget) : [];
 }
 
-/**
- * 极简零依赖 CDP WebSocket 会话封装
- */
 class CdpSession {
   constructor(ws) {
     this.ws = ws;
@@ -203,9 +204,8 @@ class CdpSession {
       let msg;
       try { msg = JSON.parse(evt.data); } catch { return; }
       if (msg.method) {
-        for (const cb of this.listeners.get(msg.method) || []) {
-          try { cb(msg.params); } catch {}
-        }
+        const list = this.listeners.get(msg.method);
+        if (list) for (const cb of list) { try { cb(msg.params); } catch {} }
         return;
       }
       const p = msg.id && this.pending.get(msg.id);
@@ -224,6 +224,7 @@ class CdpSession {
         p.reject(new Error(reason));
       }
       this.pending.clear();
+      this.listeners.clear();
       if (typeof this.onClose === 'function') {
         try { this.onClose(); } catch {}
       }
@@ -284,33 +285,38 @@ class CdpSession {
   }
 }
 
+const safeJson = (val) =>
+  JSON.stringify(val).replace(/[<>/\u2028\u2029]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
+function compactCss(css) {
+  return css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ').replace(/\s*([{}:;,>~])\s*/g, '$1').replace(/;}/g, '}').trim();
+}
+
 /**
- * 组装单文件注入表达式（严格隔离 dual-mascot-rig.js，不污染 obsidian-prism 的 __agDualMascotRig）
+ * 一次性加载静态代码模板并缓存，避免滑块保存时反复读盘与重算 SHA-256
  */
-function buildBundle(config) {
+function loadStaticTemplate() {
   const rigSrc = fs.readFileSync(RIG_PATH, 'utf8');
-  const cssSrc = fs.readFileSync(CSS_PATH, 'utf8');
-  const runtimeSrc = fs.readFileSync(RUNTIME_PATH, 'utf8');
+  const uiSrc = fs.readFileSync(UI_PATH, 'utf8');
+  const hostSrc = fs.readFileSync(HOST_PATH, 'utf8');
+  const cssSrc = compactCss(fs.readFileSync(CSS_PATH, 'utf8'));
   const codeHash = crypto
     .createHash('sha256')
-    .update(rigSrc)
-    .update('\0')
+    .update(rigSrc).update('\0')
+    .update(uiSrc).update('\0')
+    .update(hostSrc).update('\0')
     .update(cssSrc)
-    .update('\0')
-    .update(runtimeSrc)
     .digest('hex')
     .slice(0, 12);
 
-  const safeJson = (val) =>
-    JSON.stringify(val).replace(/[<>/\u2028\u2029]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
-
-  const expr = `(() => {
+  const prefix = `(() => {
   try {
     const __pcCodeHash = ${safeJson(codeHash)};
     const __pcVersion = ${safeJson(PLUGIN_VERSION)};
     const __pcCss = ${safeJson(cssSrc)};
-    const __pcInitialConfig = ${safeJson(config)};
+    const __pcInitialConfig = `;
 
+  const suffix = `;
     const __pcStart = () => {
       try {
         if (window.__agPixelCompanionRuntime && window.__agPixelCompanionRuntime.codeHash === __pcCodeHash) {
@@ -321,11 +327,11 @@ function buildBundle(config) {
         ((module, exports) => {
 ${rigSrc}
         })(__pcRigMod, __pcRigMod.exports);
-        const __pcRig = __pcRigMod.exports;
-${runtimeSrc}
+${uiSrc}
+${hostSrc}
         if (typeof globalThis.__agPixelCompanionBoot === 'function') {
           return globalThis.__agPixelCompanionBoot({
-            rigMod: __pcRig,
+            rigMod: __pcRigMod.exports,
             cssText: __pcCss,
             initialConfig: __pcInitialConfig,
             version: __pcVersion,
@@ -337,13 +343,10 @@ ${runtimeSrc}
         return { ok: false, status: 'error', error: String(err?.stack || err) };
       }
     };
-
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', () => {
         const r = __pcStart();
-        if (r && r.status === 'skipped-non-host') {
-          setTimeout(__pcStart, 800);
-        }
+        if (r && r.status === 'skipped-non-host') setTimeout(__pcStart, 800);
       }, { once: true });
       return { ok: true, status: 'deferred-dom-loading', version: __pcVersion };
     }
@@ -357,29 +360,28 @@ ${runtimeSrc}
   }
 })()`;
 
-  return { expr, codeHash };
+  return { codeHash, buildExpr: (config) => prefix + safeJson(config) + suffix };
 }
 
 function buildConfigPushExpr(config) {
-  const safe = JSON.stringify(config).replace(/[<>/\u2028\u2029]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
-  return `(() => { try { window.__agPixelCompanionRuntime?.applyExternalConfig?.(${safe}); return true; } catch { return false; } })()`;
+  return `(() => { try { window.__agPixelCompanionRuntime?.applyExternalConfig?.(${safeJson(config)}); return true; } catch { return false; } })()`;
 }
 
-/**
- * 守护进程核心类
- */
 class PixelCompanionDaemon {
   constructor() {
     this.sessions = new Map();
+    this.nonHostUrls = new Set();
     this.running = false;
     this.busy = false;
-    this.timer = null;
+    this.pollTimer = null;
     this.fsw = null;
     this.reloadTimer = null;
+    this.entryScriptTimer = null;
     this.selfWriteUntil = 0;
     this.ownerToken = crypto.randomBytes(8).toString('hex');
+    this.template = loadStaticTemplate();
     this.config = readConfig();
-    this.bundle = buildBundle(this.config);
+    this.bundle = { codeHash: this.template.codeHash, expr: this.template.buildExpr(this.config) };
   }
 
   claimPid() {
@@ -408,9 +410,21 @@ class PixelCompanionDaemon {
     } catch {}
   }
 
-  rebuildBundle() {
-    this.config = readConfig();
-    this.bundle = buildBundle(this.config);
+  updateConfigInMemory(nextCfg) {
+    this.config = nextCfg;
+    this.bundle = { codeHash: this.template.codeHash, expr: this.template.buildExpr(this.config) };
+  }
+
+  scheduleRefreshAllEntryScripts() {
+    clearTimeout(this.entryScriptTimer);
+    this.entryScriptTimer = setTimeout(async () => {
+      if (!this.running) return;
+      for (const entry of this.sessions.values()) {
+        if (!entry || entry.connecting || entry.session.closed) continue;
+        await this.refreshEntryScript(entry);
+      }
+    }, 1500);
+    this.entryScriptTimer.unref?.();
   }
 
   async refreshEntryScript(entry) {
@@ -425,9 +439,21 @@ class PixelCompanionDaemon {
     entry.scriptId = added?.identifier || null;
   }
 
+  scheduleNextTick() {
+    if (!this.running) return;
+    clearTimeout(this.pollTimer);
+    let attached = 0;
+    for (const e of this.sessions.values()) {
+      if (e && !e.connecting && !e.session.closed) attached++;
+    }
+    // 已有连接时降频到 15s 巡检（窗口断开会由 ws close 立即触发快巡检），减少后台空耗
+    const delay = attached > 0 ? 15000 : 2500;
+    this.pollTimer = setTimeout(() => { void this.tick(); }, delay);
+  }
+
   async attachTarget(target) {
     const wsUrl = target.webSocketDebuggerUrl;
-    if (this.sessions.has(wsUrl)) return;
+    if (this.sessions.has(wsUrl) || this.nonHostUrls.has(wsUrl)) return;
     const placeholder = { connecting: true, session: { closed: true } };
     this.sessions.set(wsUrl, placeholder);
 
@@ -438,6 +464,10 @@ class PixelCompanionDaemon {
 
       session.onClose = () => {
         if (this.sessions.get(wsUrl) === entry) this.sessions.delete(wsUrl);
+        if (this.running) {
+          clearTimeout(this.pollTimer);
+          this.pollTimer = setTimeout(() => { void this.tick(); }, 1000);
+        }
       };
 
       await session.send('Page.enable').catch(() => {});
@@ -452,15 +482,13 @@ class PixelCompanionDaemon {
           try {
             this.selfWriteUntil = Date.now() + 1200;
             if (writeConfig(msg.config)) {
-              this.rebuildBundle();
+              this.updateConfigInMemory(msg.config);
               const pushExpr = buildConfigPushExpr(this.config);
               for (const other of this.sessions.values()) {
-                if (!other || other.connecting || other.session.closed) continue;
-                await this.refreshEntryScript(other);
-                if (other !== entry) {
-                  await other.session.evaluate(pushExpr).catch(() => {});
-                }
+                if (!other || other.connecting || other.session.closed || other === entry) continue;
+                await other.session.evaluate(pushExpr).catch(() => {});
               }
+              this.scheduleRefreshAllEntryScripts();
             }
           } catch (err) {
             log(`[binding] save-config failed: ${err?.message || err}`);
@@ -473,6 +501,7 @@ class PixelCompanionDaemon {
         await session.send('Runtime.removeBinding', { name: BINDING_NAME }).catch(() => {});
         session.close();
         this.sessions.delete(wsUrl);
+        this.nonHostUrls.add(wsUrl);
         return;
       }
 
@@ -513,6 +542,9 @@ class PixelCompanionDaemon {
       }
 
       const activeUrls = new Set(pages.map((p) => p.webSocketDebuggerUrl));
+      for (const staleUrl of this.nonHostUrls) {
+        if (!activeUrls.has(staleUrl)) this.nonHostUrls.delete(staleUrl);
+      }
       for (const [wsUrl, entry] of this.sessions.entries()) {
         if (entry.connecting) continue;
         if (entry.session.closed || !activeUrls.has(wsUrl)) {
@@ -523,7 +555,9 @@ class PixelCompanionDaemon {
 
       await Promise.allSettled(
         pages.map((page) => {
-          const existing = this.sessions.get(page.webSocketDebuggerUrl);
+          const wsUrl = page.webSocketDebuggerUrl;
+          if (this.nonHostUrls.has(wsUrl)) return Promise.resolve();
+          const existing = this.sessions.get(wsUrl);
           if (!existing) return this.attachTarget(page);
           return this.verifyEntry(existing);
         })
@@ -533,6 +567,7 @@ class PixelCompanionDaemon {
       return { port, attached: attachedCount, pages: pages.map((p) => p.title || p.url) };
     } finally {
       this.busy = false;
+      this.scheduleNextTick();
     }
   }
 
@@ -548,13 +583,13 @@ class PixelCompanionDaemon {
         clearTimeout(this.reloadTimer);
         this.reloadTimer = setTimeout(async () => {
           if (!this.running) return;
-          this.rebuildBundle();
+          this.updateConfigInMemory(readConfig());
           const pushExpr = buildConfigPushExpr(this.config);
           for (const entry of this.sessions.values()) {
             if (!entry || entry.connecting || entry.session.closed) continue;
-            await this.refreshEntryScript(entry);
             await entry.session.evaluate(pushExpr).catch(() => {});
           }
+          this.scheduleRefreshAllEntryScripts();
         }, 160);
         this.reloadTimer.unref?.();
       });
@@ -568,14 +603,15 @@ class PixelCompanionDaemon {
     this.claimPid();
     log(`[boot] Pixel Companion Daemon started (pid=${process.pid}, root=${ROOT_DIR})`);
     this.watchConfigFile();
-    this.timer = setInterval(() => { void this.tick(); }, 2500);
     void this.tick();
   }
 
   async stop(cleanPageDom = true) {
     this.running = false;
-    if (this.timer) { clearInterval(this.timer); this.timer = null; }
-    if (this.reloadTimer) { clearTimeout(this.reloadTimer); this.reloadTimer = null; }
+    clearTimeout(this.pollTimer);
+    clearTimeout(this.reloadTimer);
+    clearTimeout(this.entryScriptTimer);
+    this.pollTimer = this.reloadTimer = this.entryScriptTimer = null;
     if (this.fsw) { try { this.fsw.close(); } catch {} this.fsw = null; }
     const entries = [...this.sessions.values()].filter((e) => e && !e.connecting && !e.session.closed);
     await Promise.allSettled(
@@ -591,6 +627,7 @@ class PixelCompanionDaemon {
       })
     );
     this.sessions.clear();
+    this.nonHostUrls.clear();
     this.releasePid();
     log('[stop] Pixel Companion Daemon stopped');
   }

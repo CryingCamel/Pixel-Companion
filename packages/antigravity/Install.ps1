@@ -49,7 +49,8 @@ if (Test-Path $oldPidFile) {
     } catch {}
 }
 
-# 3. 部署插件文件（仅复制插件本体文件，排除运行日志与安装脚本）
+# 3. 部署插件文件（同时兼容独立压缩包与 monorepo shared/ 共享核心）
+$SharedDir = Resolve-Path -LiteralPath (Join-Path $SourceDir '..\..\shared') -ErrorAction SilentlyContinue
 $CopyList = @(
     'plugin.json',
     'config.default.json',
@@ -73,6 +74,24 @@ foreach ($item in $CopyList) {
         Copy-Item -Path $srcPath -Destination $dstPath -Recurse -Force
     } else {
         Copy-Item -Path $srcPath -Destination $dstPath -Force
+    }
+}
+if ($SharedDir) {
+    $sharedPairs = @(
+        @('dual-mascot-rig.js', 'vendor\dual-mascot-rig.js'),
+        @('companion-ui.js', 'runtime\companion-ui.js'),
+        @('companion.css', 'runtime\companion.css'),
+        @('config.default.json', 'config.default.json')
+    )
+    foreach ($pair in $sharedPairs) {
+        $dstPath = Join-Path $PluginRoot $pair[1]
+        if (-not (Test-Path $dstPath)) {
+            $srcPath = Join-Path $SharedDir.Path $pair[0]
+            if (Test-Path $srcPath) {
+                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dstPath) | Out-Null
+                Copy-Item -Path $srcPath -Destination $dstPath -Force
+            }
+        }
     }
 }
 Write-Host "[✓] 插件已部署到: $PluginRoot" -ForegroundColor Green

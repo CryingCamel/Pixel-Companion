@@ -6,7 +6,10 @@ const { clientTheme, clientFrame, foregroundClientRect, findClientWindow, isClie
   keepAboveClient, keepOffTaskbar, isLayerVisible, clipImageFromWindow, watchClientWindow, watchMenuMouseDown } = require('./windows.cjs');
 const { trackComposer } = require('./composer.cjs');
 const { companionBounds, localObstacle, startDrop, dropFrame, sameRect, projectComposer } = require('./layout.cjs');
-const { encodeMascotSpec, parseMascotSpec } = require('./vendor/dual-mascot-rig.js');
+const rigFile = fs.existsSync(path.join(__dirname, 'vendor', 'dual-mascot-rig.js'))
+  ? path.join(__dirname, 'vendor', 'dual-mascot-rig.js')
+  : path.resolve(__dirname, '..', '..', 'shared', 'dual-mascot-rig.js');
+const { encodeMascotSpec, parseMascotSpec } = require(rigFile);
 
 const overlayUrl = 'codex-pixel-companion://app/overlay.html';
 const settingsUrl = 'codex-pixel-companion://app/settings.html';
@@ -66,6 +69,8 @@ let pointerHit = false;
 let ignoringMouse = null;
 let nextPointerQuery = 0;
 let pendingPointer = null;
+let lastPolledX = NaN;
+let lastPolledY = NaN;
 let activeMenu = null;
 let stopMenuMouse = null;
 let editingLayout = false;
@@ -173,10 +178,12 @@ function send(channel, value) {
 
 function syncMouseInput() {
   const ignore = !hostInForeground || !(pointerHit || capturing || activeMenu);
-  if (ignore === ignoringMouse) return;
-  // Forwarded mouse moves can make the transparent Chromium window change the host's cursor.
-  overlay.setIgnoreMouseEvents(ignore);
-  ignoringMouse = ignore;
+  if (ignore !== ignoringMouse) {
+    // Forwarded mouse moves can make the transparent Chromium window change the host's cursor.
+    overlay.setIgnoreMouseEvents(ignore);
+    ignoringMouse = ignore;
+  }
+  syncPointerPolling();
 }
 
 function localPointer() {
@@ -188,10 +195,22 @@ function localPointer() {
   return { x, y };
 }
 
+function syncPointerPolling() {
+  const active = Boolean(hostInForeground && overlay && !overlay.isDestroyed() && overlay.isVisible() && !capturing && !activeMenu);
+  if (active && !pointerTimer) {
+    pointerTimer = setInterval(pollPointer, 32);
+  } else if (!active && pointerTimer) {
+    clearInterval(pointerTimer);
+    pointerTimer = null;
+    lastPolledX = lastPolledY = NaN;
+  }
+}
+
 function pollPointer() {
   if (!overlay || overlay.isDestroyed()) return;
   const point = hostInForeground && overlay.isVisible() && !capturing && !activeMenu && localPointer();
   if (!point) {
+    lastPolledX = lastPolledY = NaN;
     pendingPointer = null;
     pointerHit = false;
     syncMouseInput();
@@ -203,6 +222,10 @@ function pollPointer() {
     pointerHit = false;
     syncMouseInput();
   }
+  // 鼠标未移动时跳过 IPC 与 renderer 命中测试，消除静止空耗
+  if (point.x === lastPolledX && point.y === lastPolledY) return;
+  lastPolledX = point.x;
+  lastPolledY = point.y;
   const id = ++nextPointerQuery;
   pendingPointer = { id, point, sentAt: now };
   const zoom = overlay.webContents.getZoomFactor();
@@ -212,7 +235,7 @@ function pollPointer() {
 function syncTheme(force = false) {
   const now = performance.now();
   if (!force && now < nextThemeSample) return;
-  nextThemeSample = now + 750;
+  nextThemeSample = now + 8000;
   if (clientSession && (hostInForeground || lastHostTheme === null)) {
     lastHostTheme = clientTheme(clientSession, hostInForeground);
   }
@@ -451,6 +474,7 @@ function stopDrop() {
 function hideOverlay() {
   stopDrop();
   if (overlay.isVisible()) overlay.hide();
+  syncPointerPolling();
 }
 
 function updateImageClip(layer = overlay.getNativeWindowHandle()) {
@@ -537,6 +561,7 @@ function placeOverlay() {
       pendingPointer = null;
     }
     syncMouseInput();
+    syncPointerPolling();
   }
   if (activeMenu || editingLayout || settingsWindow) syncTheme();
   if (!clientSession || !isClientVisible(clientSession)) {
@@ -592,6 +617,17 @@ function placeOverlay() {
     overlay.showInactive();
     keepAboveClient(layer, clientSession);
   }
+  syncPointerPolling();
+}
+
+function schedulePlaceOverlay() {
+  if (quitting) return;
+  clearTimeout(timer);
+  const delay = (!clientSession || followingWindow || drop) ? 40 : hostInForeground ? 200 : 800;
+  timer = setTimeout(() => {
+    placeOverlay();
+    schedulePlaceOverlay();
+  }, delay);
 }
 
 function isSender(event) {
@@ -687,7 +723,7 @@ if (!app.requestSingleInstanceLock() || process.argv.includes('--stop')) {
     stopMenuMouse?.();
     stopMenuMouse = null;
     stopClientWatch?.();
-    clearInterval(timer);
+    clearTimeout(timer);
     clearInterval(pointerTimer);
     stopDrop();
     composer.close();
@@ -698,7 +734,7 @@ if (!app.requestSingleInstanceLock() || process.argv.includes('--stop')) {
       const url = new URL(request.url);
       const vendor = url.pathname === '/vendor/dual-mascot-rig.js';
       if (url.host !== 'app' || (!vendor && !pages.has(url.pathname))) return new Response(null, { status: 404 });
-      const file = vendor ? path.join(__dirname, url.pathname.slice(1))
+      const file = vendor ? rigFile
         : path.join(__dirname, 'renderer', url.pathname.slice(1));
       return net.fetch(pathToFileURL(file).href);
     });
@@ -708,9 +744,8 @@ if (!app.requestSingleInstanceLock() || process.argv.includes('--stop')) {
     installIpc();
     nativeTheme.on('updated', () => { lastHostTheme = null; syncTheme(true); });
     await createOverlay();
-    timer = setInterval(placeOverlay, 40);
-    pointerTimer = setInterval(pollPointer, 16);
     placeOverlay();
+    schedulePlaceOverlay();
   }).catch((error) => {
     console.error(error);
     app.quit();

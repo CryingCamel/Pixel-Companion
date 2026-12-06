@@ -53,14 +53,15 @@ function isOpenAIClient(executable) {
     });
 }
 
+const PROCESS_IMAGE_BUF = Buffer.allocUnsafe(2048);
+
 function isOpenAIProcess(pid) {
   const processHandle = openProcess(0x1000, 0, pid); // PROCESS_QUERY_LIMITED_INFORMATION
   if (!processHandle) return false;
   try {
-    const image = Buffer.alloc(2048);
-    const length = [image.length / 2];
-    return Boolean(getProcessImage(processHandle, 0, image, length))
-      && isOpenAIClient(image.toString('utf16le', 0, length[0] * 2));
+    const length = [PROCESS_IMAGE_BUF.length / 2];
+    return Boolean(getProcessImage(processHandle, 0, PROCESS_IMAGE_BUF, length))
+      && isOpenAIClient(PROCESS_IMAGE_BUF.toString('utf16le', 0, length[0] * 2));
   } finally {
     closeHandle(processHandle);
   }
@@ -142,14 +143,17 @@ function clientFrame(client) {
   return { ...origin, width: rect.right - rect.left, height: rect.bottom - rect.top };
 }
 
-// Read only three unobscured, neutral host pixels. A utility or another app can cover the client.
+// 优先读取零开销的 DWM 窗口属性，仅在系统未提供标题栏色时回退到 3 点像素采样，避免周期性 GetPixel 触发 DWM 显存回读
 function clientTheme(client, sampleBackground) {
   if (!client || !isClientVisible(client)) return null;
   const window = client.handle;
-  const frame = sampleBackground && clientFrame(client);
   function luminance(color) {
     return .2126 * (color & 255) + .7152 * ((color >>> 8) & 255) + .0722 * ((color >>> 16) & 255);
   }
+  const color = [0];
+  if (getDwmColor(window, 35, color, 4) === 0 && color[0] <= 0xffffff) return luminance(color[0]) < 140 ? 'dark' : 'light';
+  if (getDwmColor(window, 20, color, 4) === 0 && color[0]) return 'dark';
+  const frame = sampleBackground && clientFrame(client);
   if (frame) {
     const dc = getDC(null);
     let dark = 0, light = 0;
@@ -158,20 +162,17 @@ function clientTheme(client, sampleBackground) {
         const point = { x: Math.round(frame.x + frame.width * x), y: Math.round(frame.y + frame.height * y) };
         const hit = windowAt(point);
         if (!hit || getAncestor(hit, 2) !== window) continue;
-        const color = getPixel(dc, point.x, point.y);
-        if (color === 0xffffffff) continue;
-        const channels = [color & 255, (color >>> 8) & 255, (color >>> 16) & 255];
+        const px = getPixel(dc, point.x, point.y);
+        if (px === 0xffffffff) continue;
+        const channels = [px & 255, (px >>> 8) & 255, (px >>> 16) & 255];
         if (Math.max(...channels) - Math.min(...channels) > 40) continue;
-        const level = luminance(color);
+        const level = luminance(px);
         if (level < 105) dark++;
         if (level > 175) light++;
       }
     } finally { if (dc) releaseDC(null, dc); }
     if (dark >= 2 || light >= 2) return dark >= 2 ? 'dark' : 'light';
   }
-  const color = [0];
-  if (getDwmColor(window, 35, color, 4) === 0 && color[0] <= 0xffffff) return luminance(color[0]) < 140 ? 'dark' : 'light';
-  if (getDwmColor(window, 20, color, 4) === 0 && color[0]) return 'dark';
   return null;
 }
 

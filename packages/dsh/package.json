@@ -1,6 +1,6 @@
 {
   "name": "dsh-pixel-companion",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "Pixel Companion for DeepSeek Harness: seven pixel mascots living above the composer, reacting to typing, streaming and model switches.",
   "keywords": [
@@ -23,6 +23,10 @@
     "url": "https://github.com/CryingCamel/Pixel-Companion.git",
     "directory": "packages/dsh"
   },
+  "scripts": {
+    "build": "node tools/build-client.mjs",
+    "prepack": "node tools/build-client.mjs"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -36,9 +40,8 @@
     "locale/*.json",
     "docs",
     "icon.svg",
+    "screenshots.json",
     "runtime",
-    "vendor",
-    "config.default.json",
     "LICENSE",
     "NOTICE",
     "THIRD_PARTY_NOTICES.md",

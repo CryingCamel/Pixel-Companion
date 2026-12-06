@@ -197,11 +197,17 @@ Pixel-Companion/
 ├── THIRD_PARTY_NOTICES.md     # 第三方 MIT 开源组件版权与许可
 ├── assets/
 │   ├── logo.svg
+│   ├── icon-256.png
 │   └── screenshots/           # 亮/暗双主题界面与设置面板预览图
+├── shared/                    # 三端共享核心（零重复单一真相源）
+│   ├── dual-mascot-rig.js     # 统一像素物理与按需 60fps 融合引擎（含预编译像素 Span 与挤压缓存）
+│   ├── companion-ui.js        # Antigravity & DSH 共享菜单、设置面板、布局编辑与主题引擎
+│   ├── companion.css          # 亮/暗双主题共享样式表
+│   └── config.default.json    # 默认配置
 └── packages/
-    ├── antigravity/           # Google Antigravity 原生 Sidecar 插件
+    ├── antigravity/           # Google Antigravity 原生 Sidecar 插件（轻量宿主适配层）
     ├── codex/                 # Windows Codex / ChatGPT 透明浮窗版
-    └── dsh/                   # DeepSeek Harness 客户端插件
+    └── dsh/                   # DeepSeek Harness 客户端插件（npm 包 dsh-pixel-companion）
 ```
 
 ---

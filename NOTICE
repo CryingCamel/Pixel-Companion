@@ -86,10 +86,12 @@ RMvdesi/obsidian-prism (https://github.com/RMvdesi/obsidian-prism, baseline
 commit b41db8ab0799a40ba00f870738bdd973a3bd452d) and its upstream MIT components
 listed in Sections 1-3 above and in THIRD_PARTY_NOTICES.md.
 
-Summary of modifications (2026-11-25 to 2026-11-28):
-  - Multi-client monorepo packaging for Windows Codex / ChatGPT Desktop
-    (packages/codex), Google Antigravity (packages/antigravity), and DeepSeek
-    Harness (packages/dsh).
+Summary of modifications (2026-11-25 to 2026-12-06):
+  - Multi-client monorepo packaging with unified `shared/` core (single source
+    of truth for dual-mascot-rig.js, companion-ui.js, companion.css, and
+    config.default.json) serving Windows Codex / ChatGPT Desktop (packages/codex),
+    Google Antigravity (packages/antigravity), and DeepSeek Harness (packages/dsh,
+    published to npm as dsh-pixel-companion).
   - Visual and behavioral upgrades over the upstream mascot module: integer
     pixel tower silhouettes, per-actor appearance (original / soft blue glow),
     per-actor pose/idle/effect/symbol controls, independent rainbow coat toggle,
@@ -97,6 +99,13 @@ Summary of modifications (2026-11-25 to 2026-11-28):
     stacking persistence, autonomous roam/rest cycle with multi-batch cross-tower
     jumps, customizable timing & probability settings panel (15 sliders + 4
     presets), and live light/dark client theme adaptation.
+  - Performance & reliability overhaul (2026-12-06, v1.1.0 / Codex v0.6.0):
+    pre-compiled color-grouped pixel span caching, LRU squash grid cache,
+    numeric layer frame IDs, zero-allocation render fast path, transform-only
+    60fps motion path across all three clients, cached & debounced Antigravity
+    Sidecar CDP delivery with non-host blacklist and adaptive polling, cursor-
+    dirty zero-idle-IPC polling and DWM-first theme detection for Codex, and
+    throttled host DOM syncing with cached overflow checks for DSH.
   - On-demand 60fps smooth motion interpolation, low-threshold zero-latency
     dragging with damped tilt, and rainbow cat drag trail improvements
     contributed by NandaNg314 (https://github.com/NandaNg314), merged while

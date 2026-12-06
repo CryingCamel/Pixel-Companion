@@ -88,9 +88,7 @@ Write-Step '检查插件文件'
 $required = @(
     'package.json',
     'index.js',
-    'client.js',
     'cordis.patch.yml',
-    'config.default.json',
     'icon.svg',
     'LICENSE',
     'NOTICE',
@@ -98,9 +96,7 @@ $required = @(
     'locale\zh.json',
     'locale\en.json',
     'docs\DETAIL.md',
-    'runtime\companion-runtime.dsh.js',
-    'runtime\companion.css',
-    'vendor\dual-mascot-rig.js'
+    'runtime\host-dsh.js'
 )
 
 $missing = @()
@@ -123,16 +119,32 @@ Write-Ok ("清单：{0}@{1}" -f $manifest.name, $manifest.version)
 Write-Step '检查构建产物'
 
 $clientPath = Join-Path $root 'client.js'
-$clientSize = (Get-Item -LiteralPath $clientPath).Length
-Write-Ok ("client.js 已就绪（{0:N0} 字节）" -f $clientSize)
+if (Test-Path -LiteralPath $clientPath) {
+    $clientSize = (Get-Item -LiteralPath $clientPath).Length
+    Write-Ok ("client.js 已就绪（{0:N0} 字节）" -f $clientSize)
+} else {
+    Write-Note '尚未生成 client.js，将在下方自动构建。'
+}
 
 $node = Get-Command node -ErrorAction SilentlyContinue
+$hasBuildSources = (Test-Path -LiteralPath (Join-Path $root 'vendor\dual-mascot-rig.js')) -or (Test-Path -LiteralPath (Join-Path $root '..\..\shared\dual-mascot-rig.js'))
 if ($Verify) {
     Write-Note 'Verify 模式，跳过重建。'
 } elseif ($SkipBuild) {
     Write-Note '已指定 -SkipBuild，跳过重建。'
 } elseif (-not $node) {
     Write-Warn '未找到 node，跳过重建；现有 client.js 保持不变。'
+} elseif (-not $hasBuildSources) {
+    Write-Note '独立发布包模式，跳过源码重建，仅做语法检查。'
+    Push-Location -LiteralPath $root
+    try {
+        & node --check 'client.js'
+        if ($LASTEXITCODE -ne 0) { throw '语法检查失败' }
+    } catch {
+        Pop-Location
+        Fail 'client.js 语法检查失败。'
+    }
+    Pop-Location
 } else {
     Write-Note ('使用 node ' + (& node --version))
     Push-Location -LiteralPath $root

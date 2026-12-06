@@ -1,4 +1,5 @@
-// 2026-11-25 Prism Companion port: stable pixel towers, editable home layout, roaming cycle, and individual presentation.
+// Pixel Companion Unified Mascot Engine — Copyright (C) 2026 CryingCamel (GPL-3.0-only)
+// Derived from RMvdesi/obsidian-prism; 60fps motion & zero-lag drag improvements: NandaNg314 (see NOTICE).
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) {
@@ -289,29 +290,84 @@
     return grid.map((r) => r.join(''));
   }
 
+  const LAYER_SPAN_CACHE = new WeakMap();
+
+  function compileLayerSpans(part) {
+    let compiled = LAYER_SPAN_CACHE.get(part);
+    if (compiled) return compiled;
+    const byChar = new Map();
+    const cells = [];
+    const ox = part.ox || 0;
+    const oy = part.oy || 0;
+    const rows = part.rows;
+    for (let ry = 0; ry < rows.length; ry++) {
+      const row = rows[ry];
+      const gy = oy + ry;
+      for (let rx = 0; rx < row.length; rx++) {
+        const ch = row[rx];
+        if (ch === '.' || ch === ' ') continue;
+        const gx = ox + rx;
+        let r = 1;
+        while (rx + r < row.length && row[rx + r] === ch) r++;
+        let bucket = byChar.get(ch);
+        if (!bucket) {
+          bucket = [];
+          byChar.set(ch, bucket);
+        }
+        bucket.push(gx, gy, r);
+        for (let k = 0; k < r; k++) cells.push(gx + k, gy, ch);
+        rx += r - 1;
+      }
+    }
+    const groups = [];
+    for (const [ch, arr] of byChar) {
+      groups.push([ch, new Int16Array(arr)]);
+    }
+    compiled = { groups, cells };
+    LAYER_SPAN_CACHE.set(part, compiled);
+    return compiled;
+  }
+
   function drawLayerSet(ctx, oxGrid, oyGrid, pxSize, palette, layers, colorResolver = null) {
     let lf = '';
-    for (const part of layers) {
-      if (!part || !part.rows || !part.rows.length) continue;
-      for (let ry = 0; ry < part.rows.length; ry++) {
-        const row = part.rows[ry], py = (oyGrid + part.oy + ry) * pxSize, gy = part.oy + ry;
-        for (let rx = 0; rx < row.length; rx++) {
-          const ch = row[rx];
-          if (ch === '.' || ch === ' ') continue;
-          const gx = part.ox + rx;
-          const color = colorResolver ? colorResolver(ch, gx, gy, palette) : palette[ch];
+    if (!colorResolver) {
+      for (let li = 0; li < layers.length; li++) {
+        const part = layers[li];
+        if (!part || !part.rows || !part.rows.length) continue;
+        const { groups } = compileLayerSpans(part);
+        for (let gi = 0; gi < groups.length; gi++) {
+          const grp = groups[gi];
+          const color = palette[grp[0]];
           if (!color) continue;
-          let r = 1;
-          while (rx + r < row.length) {
-            const nc = row[rx + r];
-            if (nc === '.' || nc === ' ') break;
-            if ((colorResolver ? colorResolver(nc, gx + r, gy, palette) : palette[nc]) !== color) break;
-            r++;
-          }
           if (color !== lf) ctx.fillStyle = lf = color;
-          ctx.fillRect((oxGrid + gx) * pxSize, py, pxSize * r, pxSize);
-          rx += r - 1;
+          const spans = grp[1];
+          for (let i = 0; i < spans.length; i += 3) {
+            ctx.fillRect((oxGrid + spans[i]) * pxSize, (oyGrid + spans[i + 1]) * pxSize, pxSize * spans[i + 2], pxSize);
+          }
         }
+      }
+      return;
+    }
+    for (let li = 0; li < layers.length; li++) {
+      const part = layers[li];
+      if (!part || !part.rows || !part.rows.length) continue;
+      const { cells } = compileLayerSpans(part);
+      for (let i = 0; i < cells.length; i += 3) {
+        const gx = cells[i], gy = cells[i + 1], ch = cells[i + 2];
+        const color = colorResolver(ch, gx, gy, palette);
+        if (!color) continue;
+        let r = 1;
+        while (
+          i + r * 3 < cells.length &&
+          cells[i + r * 3 + 1] === gy &&
+          cells[i + r * 3] === gx + r &&
+          colorResolver(cells[i + r * 3 + 2], gx + r, gy, palette) === color
+        ) {
+          r++;
+        }
+        if (color !== lf) ctx.fillStyle = lf = color;
+        ctx.fillRect((oxGrid + gx) * pxSize, (oyGrid + gy) * pxSize, pxSize * r, pxSize);
+        i += (r - 1) * 3;
       }
     }
   }
@@ -407,9 +463,19 @@
    * 对弹性部件做整数格挤压，返回 { layer, shiftX(x), shiftY(y) }。
    * sqW / sqH 为整数格增量（正=拉宽/拉高，负=压窄/压扁）。
    */
+  const SQUASH_CACHE = new Map();
+  const SQUASH_CACHE_MAX = 256;
+
   function squashLayersToGrid(layers, sqW, sqH) {
+    const cacheKey = `${computeLayersFrameIdx(layers)}:${sqW || 0}:${sqH || 0}`;
+    const hit = SQUASH_CACHE.get(cacheKey);
+    if (hit !== undefined) return hit;
+
     const comp = compositeGrid(layers);
-    if (!comp) return null;
+    if (!comp) {
+      SQUASH_CACHE.set(cacheKey, null);
+      return null;
+    }
     const { g, minX, minY, W, H } = comp;
     const rowsStr = g.map((r) => r.join(''));
     const colsStr = Array.from({ length: W }, (_, x) => g.map((r) => r[x]).join(''));
@@ -424,28 +490,40 @@
     const left = minX + round((W - newW) / 2); // 水平中心锚定
     const top = minY + (H - newH); // 底边锚定
     const rows = rowMap.map((ry) => colMap.map((cx) => g[ry][cx]).join(''));
-    // 源行/列 → 目标位置（被删除的线映射到其下方/右方最近保留线）
-    const targetOf = (map, src, n) => {
-      for (let s = src; s < n; s++) {
-        const t = map.indexOf(s);
-        if (t >= 0) return t;
+    const buildLut = (map, n) => {
+      const lut = new Int16Array(n);
+      for (let src = 0; src < n; src++) {
+        let found = map.length;
+        for (let s = src; s < n; s++) {
+          const t = map.indexOf(s);
+          if (t >= 0) { found = t; break; }
+        }
+        lut[src] = found;
       }
-      return map.length;
+      return lut;
     };
+    const rowLut = buildLut(rowMap, H);
+    const colLut = buildLut(colMap, W);
     const shiftY = (y) => {
       if (y > minY + H - 1) return 0;
       const src = max(0, y - minY);
-      return top + targetOf(rowMap, src, H) - (minY + src);
+      return top + rowLut[src] - (minY + src);
     };
     const shiftX = (x) => {
       const src = clamp(x - minX, 0, W - 1);
-      return left + targetOf(colMap, src, W) - (minX + src);
+      return left + colLut[src] - (minX + src);
     };
-    return { layer: { rows, ox: left, oy: top }, shiftX, shiftY };
+    const res = { layer: { rows, ox: left, oy: top }, shiftX, shiftY };
+    if (SQUASH_CACHE.size >= SQUASH_CACHE_MAX) {
+      SQUASH_CACHE.delete(SQUASH_CACHE.keys().next().value);
+    }
+    SQUASH_CACHE.set(cacheKey, res);
+    return res;
   }
 
   const DOZE_TICK = 400;
   const LAYER_SIG_MAP = new WeakMap();
+  let nextLayerUid = 1;
 
   function computeLayersFrameIdx(layers) {
     let key = '';
@@ -454,9 +532,7 @@
       if (!l) continue;
       let sig = LAYER_SIG_MAP.get(l);
       if (sig === undefined) {
-        sig = Array.isArray(l.rows)
-          ? `${l.ox || 0},${l.oy || 0},${l.grounded ? 1 : 0}:${l.rows.join('/')}`
-          : String(i);
+        sig = String(nextLayerUid++);
         LAYER_SIG_MAP.set(l, sig);
       }
       key += (key ? '|' : '') + sig;
@@ -486,6 +562,14 @@
 
     const anchorX = (oxGrid + 8) * pxSize;
     const anchorY = (oyGrid + 10) * pxSize;
+
+    // 常见快路径（无挤压、无镜像、无旋转、无裁切、无垂直偏移）：零临时数组分配直绘
+    if (!sqW && !sqH && !mirror && !rotDeg && !tyPx && typeof clipBottomY !== 'number') {
+      drawLayerSet(ctx, oxGrid, oyGrid, pxSize, palette, layers, options.colorResolver || null);
+      if (isFn(options.overlayPainter)) options.overlayPainter(ctx, oxGrid, oyGrid, pxSize);
+      if (isFn(options.rimPainter)) options.rimPainter(ctx, cssW, oxGrid, oyGrid, pxSize);
+      return;
+    }
 
     const groundedLayers = [];
     const bodyLayers = [];
@@ -563,8 +647,9 @@
         c2.restore();
         if (symSet.length) {
           const placed = symSet.map((s) => {
-            const w = max(1, ...s.rows.map((r) => r.length));
-            return { ...s, ox: 16 - (s.ox + w) };
+            let w = 1;
+            for (let ri = 0; ri < s.rows.length; ri++) if (s.rows[ri].length > w) w = s.rows[ri].length;
+            return shiftFrame(s, 16 - (s.ox + w) - s.ox, 0);
           });
           drawLayerSet(c2, oxGrid, oyGrid, pxSize, palette, placed, options.colorResolver || null);
         }
@@ -899,7 +984,7 @@
     if (opts.towerSleeping) eyes = p.eyes.shut || eyes;
     let extraSym = resolvePart(SYMS, s.extraSym) || (typeof s.extraSym === 'object' ? s.extraSym : null);
     const sleepSymbol = typeof opts.sym === 'string' && /^(z[12]|dozeZ[012]|sleepBubble[01])$/.test(opts.sym);
-    if (opts.suppressSymbol) extraSym = null;
+    if (opts.suppressSymbol || (!sleepSymbol && opts.effectSymbol === 'none')) extraSym = null;
     else if (extraSym && opts.sideSleepSymbol && sleepSymbol) {
       extraSym = shiftFrame(extraSym, max(3, 17 - extraSym.ox), 0);
     } else if (extraSym && !sleepSymbol && opts.effectSymbol) {
@@ -2452,10 +2537,10 @@
           root !== ent &&
           (root.dragging ||
             root.ballisticActive ||
-            (root.leap && !guidedJump) ||
+            root.leap ||
             (root.sideEdgeSnap && resizingNow) ||
             (root.sideEdgeDirectUntil > 0 && now < root.sideEdgeDirectUntil) ||
-            ((root.y || 0) < -0.4 && !guidedJump))
+            (root.y || 0) < -0.4)
         ) {
           return true;
         }
@@ -2948,7 +3033,7 @@
     const pickWeightedSymbol = () => {
       const sw = readBehavior().symbolWeights;
       const picked = pickWeighted(randomSymbols.map((s) => ({ value: s, weight: sw[s] })));
-      return picked || randomSymbols[floor(random() * randomSymbols.length)];
+      return picked ?? 'none';
     };
     const effectStyle = (ent, kind, occurrence) => {
       const style = options.presentation?.[ent.id]?.symbol ?? (freeRoam ? 'random' : undefined);
@@ -3178,7 +3263,7 @@
         const rulerOn = !!(inspectState?.ruler);
         let bLv = 0;
         let bDir = 0;
-        if (!inspectState && rim.on && !a.dragging && !rootMascotDragAttr) {
+        if (!inspectState && rim.on && !a.dragging && !rootMascotDragAttr && !options.isPropDragging?.()) {
           const dx = getEntWorldCx(a) - rim.x;
           const fy = a.stackedOn ? computeWorldFootY(a) : (a.y || 0);
           bLv = round(rim.s * max(0, 1 - abs(dx) / 240) * max(0, 1 - abs(fy) / 48) * 12);
@@ -3460,7 +3545,7 @@
           if (effects && (dozing && !escaping || previewing || snacking)) {
             const style = dozing ? null : effectStyle(mc, snacking ? 'snack' : 'preview', snacking ? mc.snackUntil : mc.previewUntil);
             const symbol = dozing ? dozeSymFor(mc) : SYMS[style] ? style : snacking ? 'heart' : 'spark';
-            if (SYMS[symbol]) miniLayers.push(shiftFrame(SYMS[symbol], hasRider ? 13 : 6, -1));
+            if (style !== 'none' && SYMS[symbol]) miniLayers.push(shiftFrame(SYMS[symbol], hasRider ? 13 : 6, -1));
           }
           const mKey = `${computeLayersFrameIdx(miniLayers)}|${targetMirror ? 1 : 0}|${targetTy}|${mc.canvas.width}`;
           if (mc.lastFrameKey !== mKey) {
@@ -3937,7 +4022,7 @@
           if (disposed || subRoot.dragging) subRoot.ballisticActive = false;
           return;
         }
-        const k = max(0.5, min(2.5, (now - prev) / 16.6667));
+        const k = clamp((now - prev) / (1000 / 60), 0, 2.5);
         prev = now;
         let holder = targetHolderId ? getEnt(targetHolderId) : null;
         if (holder && (holder.dragging || getTowerMembers(holder.id).includes(subRoot.id) || getTowerMembers(holder.id).length + subLen > maxTowerDepthAllowed())) {
@@ -4177,7 +4262,7 @@
           reclaimStageVram();
           return;
         }
-        const k = max(0.5, min(2.5, (now - prev) / 16.6667));
+        const k = clamp((now - prev) / (1000 / 60), 0, 2.5);
         prev = now;
         vy += (mini ? 0.46 : 0.44) * k;
         const drag = Math.pow(mini ? 0.985 : 0.988, k);
@@ -4398,18 +4483,11 @@
       let lastMoveT = 0;
       let pendingClientX = 0;
       let pendingClientY = 0;
-      let moveRafId = 0;
+      let cachedLift = 180;
       let lastSparkDragAt = 0;
       let moved = false;
       let petTimer = 0;
       let petTriggered = false;
-
-      const cancelMoveRaf = () => {
-        if (moveRafId && cAF) {
-          try { cAF(moveRafId); } catch {}
-        }
-        moveRafId = 0;
-      };
 
       const applyDragFrame = (now) => {
         if (!moved || activePointer === null || disposed) return;
@@ -4431,7 +4509,7 @@
           lastMoveT = now;
         }
 
-        const nextY = clamp(startY + dyTotal, freeRoam ? -maxLift(ent) : -180, 0);
+        const nextY = clamp(startY + dyTotal, -cachedLift, 0);
         if (mini) {
           const clampedCx = clamp(startX + dxTotal, cachedA, cachedB);
           const nextPx = max(2, clampedCx - 32);
@@ -4446,13 +4524,16 @@
           ent.x = max(4, min(max(24, cachedA - 88 - rightReserve), startX + dxTotal));
           ent.y = nextY;
           applyActorTransform(ent, now);
-          if (ent.kind === 'cat' && !reducedMotion && options.presentation?.cat?.effect !== false && rainbowActive(now) && now - lastSparkDragAt >= 64) {
-            lastSparkDragAt = now;
-            spawnChromaBurst(getEntWorldCx(ent), computeWorldFootY(ent) - 6, 1, true);
+          if (ent.kind === 'cat' && !reducedMotion && options.presentation?.cat?.effect !== false && rainbowActive(now)) {
+            if (now - lastSparkDragAt >= 64) {
+              lastSparkDragAt = now;
+              spawnChromaBurst(getEntWorldCx(ent), computeWorldFootY(ent) - 6, 1, true);
+            }
             stepAndPaintChromaFx();
           }
         }
 
+        if (freeRoam && findDirectRider(ent.id)) syncTower(ent, now);
         if (!freeRoam) {
           scheduleDragRender();
           if (!mini && !reducedMotion && ent.dragging && ent.y > -22) {
@@ -4571,7 +4652,7 @@
         if (!moved) {
           const dxTotal = evt.clientX - downX;
           const dyTotal = evt.clientY - downY;
-          if (Math.hypot(dxTotal, dyTotal) <= dragThreshold) return;
+          if (Math.hypot(dxTotal, dyTotal) < dragThreshold) return;
           moved = true;
           clearTimeout(petTimer);
           if (cyclePhase === 'edit') ent.stackedOn = null;
@@ -4581,6 +4662,7 @@
             ent.sidePushOriginX = null;
             ent.sideEdgeDirectUntil = 0;
           }
+          cachedLift = freeRoam ? maxLift(ent) : 180;
           ent.ballisticActive = false;
           ent.dragging = true;
           ent.rot = 0;
@@ -4597,7 +4679,6 @@
 
       const onUp = (evt) => {
         if (lastMoveT === 0 || evt.pointerId !== activePointer) return;
-        cancelMoveRaf();
         activePointer = null;
         clearTimeout(petTimer);
         try { domNode?.releasePointerCapture?.(evt.pointerId); } catch {}
@@ -4650,7 +4731,6 @@
       };
 
       const cancelDragOnBlur = () => {
-        cancelMoveRaf();
         if (lastMoveT === 0 && !ent.dragging) return;
         clearTimeout(petTimer);
         lastMoveT = 0;
@@ -4682,7 +4762,6 @@
       dragTarget.addEventListener('pointercancel', onUp);
       if (!mini) domNode.addEventListener('contextmenu', onContextMenu);
       const unbind = () => {
-        cancelMoveRaf();
         clearTimeout(petTimer);
         const idx = dragReleaseHooks.indexOf(cancelDragOnBlur);
         if (idx >= 0) dragReleaseHooks.splice(idx, 1);
@@ -4847,53 +4926,50 @@
     };
 
     let motionRafId = 0;
-    const hasActiveMotion = () => {
-      if (routes.size > 0) return true;
-      for (const e of allActiveEnts()) {
-        if (e?.leap) return true;
-      }
-      return false;
-    };
-    const onMotionFrame = () => {
+    const motionStep = 1000 / 60;
+    let nextMotionPaint = 0;
+    function movingNow(now) {
+      if (disposed || parked || dozing || reducedMotion || isDocHidden() || isHostDetached() || isHostSleeping() || isPpOpen()) return false;
+      if (rootMascotDragAttr || options.isPropDragging?.()) return false;
+      for (const route of routes.values()) if (!(route.pauseUntil > now)) return true;
+      return allActiveEnts().some((ent) => ent.leap);
+    }
+
+    function onMotionFrame() {
       motionRafId = 0;
-      if (
-        disposed ||
-        isHostDetached() ||
-        parked ||
-        isDocHidden() ||
-        isHostSleeping() ||
-        isPpOpen() ||
-        dozing ||
-        reducedMotion ||
-        !hasActiveMotion()
-      ) {
-        return;
-      }
       const now = nowMs();
-      if (freeRoam) advanceCycle(now);
-      renderAllFrames(now);
-      if (hasActiveMotion()) {
-        motionRafId = rAF(onMotionFrame);
+      if (!movingNow(now)) { nextMotionPaint = 0; return; }
+      if (now + .5 >= nextMotionPaint) {
+        nextMotionPaint = nextMotionPaint && now < nextMotionPaint + motionStep ? nextMotionPaint + motionStep : now + motionStep;
+        const moving = allActiveEnts().filter((ent) => ent.leap || routes.has(ent.id));
+        if (freeRoam) advanceCycle(now, true);
+        // Legacy scripted leaps resolve their landing in the sprite renderer. Ordinary
+        // routes and tower flights only need transforms between two 100 ms pixel frames.
+        if (moving.some((ent) => ent.leap && !ent.leap.towerFlight)) renderAllFrames(now);
+        else {
+          const roots = new Set(moving.map((ent) => getTowerRoot(ent.id) || ent));
+          for (const root of roots) {
+            if (options.obstacle && options.avoidObstacle) {
+              const cx = getEntWorldCx(root);
+              const [low, high] = horizontalLimits(root);
+              const y = root.y || 0;
+              const safe = options.avoidObstacle(cx, isMiniEnt(root) ? 16 : 26, y - obstacleHeight(root), y, low, high);
+              if (safe !== cx) setEntWorldCx(root, safe);
+            }
+            syncTower(root, now);
+          }
+          stepAndPaintChromaFx();
+        }
       }
-    };
+      syncMotionRaf();
+    }
+
     function syncMotionRaf() {
-      if (
-        disposed ||
-        isHostDetached() ||
-        parked ||
-        isDocHidden() ||
-        isHostSleeping() ||
-        isPpOpen() ||
-        dozing ||
-        reducedMotion ||
-        !hasActiveMotion()
-      ) {
-        if (motionRafId && cAF) { try { cAF(motionRafId); } catch {} motionRafId = 0; }
-        return;
-      }
-      if (!motionRafId) {
-        motionRafId = rAF(onMotionFrame);
-      }
+      if (!movingNow(nowMs())) {
+        if (motionRafId && cAF) cAF(motionRafId);
+        motionRafId = 0;
+        nextMotionPaint = 0;
+      } else if (!motionRafId) motionRafId = rAF(onMotionFrame);
     }
 
     function syncHeartbeat(now = nowMs()) {
@@ -5043,6 +5119,7 @@
       }
       renderAllFrames(now);
       syncHeartbeat(now);
+      syncMotionRaf();
     }
 
     function startRoam(now) {
@@ -5098,6 +5175,7 @@
         start: tickIdx, ticks, startAt: now, durationMs: ticks * LEAP_MS, holder: top?.id, holderRoot: target?.id, transfer,
       };
       if (!isMiniEnt(mover)) mover.symUntil = 0;
+      syncMotionRaf();
       recordInteraction(top ? 'autoPerch' : 'roamHop', `${members.join('+')}->${targetMembers.join('+')}`, now);
       return true;
     }
@@ -5245,9 +5323,12 @@
         }
         const cx = getEntWorldCx(ent);
         const travel = route.target * width - cx;
-        const step = route.speed * min(220, max(0, now - route.last)) / 1000;
-        const stuck = route.previousX !== undefined && abs(cx - route.previousX) < max(0.05, step * 0.25);
+        const elapsed = now - route.last;
+        if (elapsed < 1) continue;
+        const step = route.speed * min(220, elapsed) / 1000;
+        const stuck = route.previousX !== undefined && abs(cx - route.previousX) < max(0.005, (route.previousStep ?? step) * 0.25);
         route.blockedSteps = stuck ? route.blockedSteps + 1 : 0;
+        route.previousStep = step;
         route.previousX = cx;
         route.last = now;
         setEntWorldCx(ent, cx + clamp(travel, -step, step));
@@ -5366,7 +5447,9 @@
         if (route) route.pauseUntil = now + 2200;
         feedActor(ent, item);
       });
-      addTo('effect', social.filter((ent) => options.presentation?.[ent.id]?.effect !== false && !(ent.previewUntil > now)), (ent) => {
+      const randomStylesEnabled = Object.values(readBehavior().symbolWeights).some((weight) => weight > 0);
+      addTo('effect', social.filter((ent) => options.presentation?.[ent.id]?.effect !== false && !(ent.previewUntil > now)
+        && (randomStylesEnabled || (options.presentation?.[ent.id]?.symbol ?? 'random') !== 'random')), (ent) => {
         playPreview(ent, now);
         recordInteraction('roamEffect', ent.id, now);
       });
@@ -5421,20 +5504,22 @@
       if (chosenBucket?.length) pickRoam(chosenBucket)();
     }
 
-    function advanceCycle(now) {
+    function advanceCycle(now, motionOnly = false) {
       const entities = allActiveEnts();
-      const airborne = advanceCompanionJumps(entities, now);
+      const sampleMotion = motionOnly || !motionRafId;
+      const airborne = sampleMotion ? advanceCompanionJumps(entities, now) : entities.filter((ent) => ent.leap?.towerFlight);
       if (cyclePhase === 'edit' || entities.some((ent) => ent.dragging)) return;
       const width = readStageWidth();
       const reserved = reservedForJump(entities);
-      if (cyclePhase === 'rest' || cyclePhase === 'roam') letGroundedPartnersClear(entities, width, now, reserved);
-      if (cyclePhase === 'rest' || manualDoze) followWalkRoutes(now, width, true);
+      if (!motionOnly && (cyclePhase === 'rest' || cyclePhase === 'roam')) letGroundedPartnersClear(entities, width, now, reserved);
+      if (sampleMotion && (cyclePhase === 'rest' || manualDoze)) followWalkRoutes(now, width, true);
       if (manualDoze) return;
       if (cyclePhase === 'rest') {
         if (now >= cycleUntil) startRoam(now);
         return;
       }
       if (cyclePhase === 'return') {
+        if (!sampleMotion) return;
         const homes = getRestPositions();
         for (const [id, route] of routes) {
           const ent = getEnt(id);
@@ -5462,6 +5547,7 @@
         return;
       }
 
+      if (motionOnly) { followWalkRoutes(now, width); return; }
       if (towerTransfer) {
         if (now >= towerTransfer.nextAt) {
           if (!launchTowerBatch(towerTransfer, now)) towerTransfer = null;
@@ -5470,7 +5556,7 @@
         }
       }
 
-      followWalkRoutes(now, width);
+      if (sampleMotion) followWalkRoutes(now, width);
       if (finishRoamPerch(entities, now)) return;
       if (now >= nextWalk) {
         const started = runRoamWalk(now, entities, width, reserved);
@@ -5756,7 +5842,6 @@
 
     // 外部事件处理表（未知事件静默忽略）
     const NOTIFY = {
-      // 本地增补（DSH 版）：聊天侧活动与鼠标划舞台时唤醒打盹中的伙伴
       activity() {
         if (dozing) wakeUp();
       },
@@ -5915,11 +6000,11 @@
     };
 
     // 鼠标靠近舞台或切回可见标签页时，恢复灵敏心跳（拖拽期间与高频移动做节流）
-    let lastApproachAt = 0;
+    let lastApproachAt = -Infinity;
     const onApproach = () => {
-      if (rootMascotDragAttr) return;
+      if (rootMascotDragAttr || options.isPropDragging?.()) return;
       const t = nowMs();
-      if (!dozing && t - lastApproachAt < 400) return;
+      if (t - lastApproachAt < 400) return;
       lastApproachAt = t;
       markActivity();
     };
@@ -5934,6 +6019,7 @@
     const onVisibilityChange = () => {
       if (disposed) return;
       syncHeartbeat();
+      syncMotionRaf();
       if (isVramSleepState()) {
         reclaimStageVram();
       } else if (!isWindowBlurred()) {
@@ -6126,19 +6212,22 @@
         }
         return { positions, stacks };
       },
-      refreshBehavior() {
+      getCycleStatus() {
+        return { phase: cyclePhase, remaining: max(0, round(cycleUntil - nowMs())) };
+      },
+      refreshBehavior(previous = DEFAULT_BEHAVIOR) {
         const now = nowMs();
-        const beh = readBehavior();
+        const next = readBehavior();
+        const retime = (deadline, key) => previous[key] === next[key] ? deadline
+          : now + max(0, deadline - now) * next[key] / (previous[key] || DEFAULT_BEHAVIOR[key]);
         if (cyclePhase === 'roam') {
-          const maxRoam = now + beh.roamMinutes * 60_000 * 1.1;
-          if (cycleUntil > maxRoam) cycleUntil = maxRoam;
-          const maxAct = now + beh.actionIntervalSec * 1000 * 1.32;
-          if (nextRoam > maxAct) nextRoam = maxAct;
-          const maxWalk = now + beh.walkIntervalSec * 1000 * 1.32;
-          if (nextWalk > maxWalk) nextWalk = maxWalk;
-        } else if (cyclePhase === 'rest') {
-          const maxRest = now + beh.restMinutes * 60_000 * 1.1;
-          if (cycleUntil > maxRest) cycleUntil = maxRest;
+          cycleUntil = retime(cycleUntil, 'roamMinutes');
+          nextRoam = retime(nextRoam, 'actionIntervalSec');
+          nextWalk = retime(nextWalk, 'walkIntervalSec');
+        } else if (cyclePhase === 'rest') cycleUntil = retime(cycleUntil, 'restMinutes');
+        if (randomSymbols.some((key) => previous.symbolWeights?.[key] !== next.symbolWeights[key])) {
+          for (const ent of allActiveEnts()) ent.randomEffect = null;
+          renderAllFrames(now);
         }
       },
       togglePhase() {

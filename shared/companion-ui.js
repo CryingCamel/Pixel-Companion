@@ -1,9 +1,7 @@
 /**
- * Pixel Companion 运行时（Antigravity 适配版）
- * - 完整保留 Codex Pixel Companion 全部角色形象、逐只外观/动作/特效配置、右键菜单、默认布局编辑与自由漫游物理
- * - 深度接入 Antigravity 聊天框实时联动：主输入框锚定、模型阵营识别与交接、流式输出/完成/长任务/报错、打字反应、
- *   斜杠命令主题小剧场、代码复制、文件变更、上下文水位、流光反射及弹出层 peek 避让
- * - 与 Obsidian Prism 零冲突共存（完全独立命名空间，不污染 __agDualMascotRig）
+ * Pixel Companion 共享运行时 UI 核心（Antigravity & DeepSeek Harness 共用）
+ * - 统一右键菜单、默认布局编辑悬浮栏、可视化自定义设置弹窗、摆件拖拽、亮/暗主题自适应与节流同步引擎
+ * - 宿主仅需注入轻量适配器（DOM 识别、避让与流式状态桥），彻底消除双端重复代码
  */
 (function (root) {
   'use strict';
@@ -252,125 +250,6 @@
     };
   }
 
-  /**
-   * 判定当前页面是否为真正的 Antigravity 工作台/会话页面
-   */
-  function isAntigravityHostDom() {
-    if (!D.body) return false;
-    if (qs(D, '[data-testid="agent-input-box"], [data-testid="conversation-view"], .agy-home, .surface-composer-card')) {
-      return true;
-    }
-    if (/\bantigravity\b/i.test(D.title || '')) return true;
-    return false;
-  }
-
-  /**
-   * 解析主输入框模型按钮文案 -> 阵营 camp (claude/gemini/gpt/deepseek) + 思考档位 tier + 编排器标志
-   */
-  const ZH_EFFORT_PAREN_RE = /\s*[（(]\s*(超高|极高|超深|高思考|中思考|低思考|极低|最低|深度思考|思考中?|中等|高|中|低|自动)\s*[)）]/g;
-  function parseModelInfo(btn) {
-    if (!btn) return null;
-    const raw = ((btn.textContent || '') + ' ' + (ga(btn, 'aria-label') || '')).trim();
-    if (!raw) return null;
-    const norm = raw
-      .replace(ZH_EFFORT_PAREN_RE, (_, t) =>
-        t === '超高' || t === '极高' || t === '超深' ? ' (xhigh)'
-        : t === '中' || t === '中等' || t === '中思考' ? ' (medium)'
-        : t === '低' || t === '低思考' || t === '极低' || t === '最低' ? ' (low)'
-        : t === '自动' ? ' (auto)'
-        : ' (high)'
-      )
-      .toLowerCase();
-    const base = raw.replace(ZH_EFFORT_PAREN_RE, '').toLowerCase();
-    const isOrchestrator = /\borchestrator\b|编排|调度器/.test(base);
-
-    let camp = 'gemini';
-    if (/\bclaude\b|\banthropic\b|\bsonnet\b|\bopus\b|\bhaiku\b/.test(base)) camp = 'claude';
-    else if (/\bdeepseek\b/.test(base)) camp = 'deepseek';
-    else if (/\bgpt\b|\bopenai\b|\bo1\b|\bo3\b|\bo4\b|\bcodex\b/.test(base)) camp = 'gpt';
-    else camp = 'gemini';
-
-    let tier = 'medium';
-    if (/\bxhigh\b|\bextra\b|超高|极高|超深/.test(norm)) tier = 'xhigh';
-    else if (/\bhigh\b|\bmax\b|\bthinking\b|深度思考|高思考|思考|高/.test(norm)) tier = 'high';
-    else if (/\blow\b|\blite\b|\bminimal\b|低思考|极低|最低|低/.test(norm)) tier = 'low';
-    else if (/\bmedium\b|\bmed\b|中思考|中等|中/.test(norm)) tier = 'medium';
-    else if (isOrchestrator) tier = 'auto';
-
-    return { camp, tier, isOrchestrator, sig: `${camp}:${tier}:${isOrchestrator ? 1 : 0}:${base}` };
-  }
-
-  /**
-   * 尝试从 Antigravity React Fiber 读取全局 Store，用于精准判断流式任务与错误状态
-   */
-  function createFiberBridge() {
-    let cachedStore = null;
-    const getStore = () => {
-      if (cachedStore) return cachedStore;
-      const anchors = qa(
-        D,
-        '[data-testid="conversation-view"], [data-testid="agent-input-box"], [data-testid="conversation-row-sidebar"], [data-testid="home-greeting"]'
-      );
-      for (const el of anchors) {
-        const key = Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
-        for (let f = key && el[key]; f && !cachedStore; f = f.return) {
-          const p = f.memoizedProps;
-          if (isFn(p?.store?.getState)) { cachedStore = p.store; break; }
-          for (let d = f.dependencies?.firstContext; d; d = d.next) {
-            const v = d.memoizedValue;
-            if (v && typeof v === 'object' && isFn(v.store?.getState)) { cachedStore = v.store; break; }
-          }
-        }
-        if (cachedStore) break;
-      }
-      return cachedStore;
-    };
-
-    const resolveCascadeId = (inputBox) => {
-      const cv = inputBox ? cl(inputBox, '[data-testid="conversation-view"]') : qs(D, '[data-testid="conversation-view"]');
-      if (inputBox && !cv && cl(inputBox, '.agy-home')) return '';
-      const attrId = ga(cv, 'data-cascade-id');
-      if (attrId && attrId !== 'conversation') return attrId;
-      const m = (W.location?.pathname || '').match(/\/c\/([0-9a-f-]{36})/i);
-      if (m) return m[1];
-      const st = getStore()?.getState?.();
-      const cs = st?.conversation?.convoState;
-      if (cs?.type === 'active' && typeof cs.cascadeId === 'string') return cs.cascadeId;
-      if (cs?.type === 'subagent' && typeof cs.childConversationId === 'string') return cs.childConversationId;
-      return '';
-    };
-
-    const readActiveInfo = (card) => {
-      if (!card) return { isRunning: false, hasError: false, cascadeId: '' };
-      const inputBox = cl(card, '[data-testid="agent-input-box"]');
-      const cascadeId = resolveCascadeId(inputBox);
-      let isRunning = Boolean(qs(card, '[data-testid="input-cancel-button"], [data-testid="stop-button"]'));
-      let hasError = false;
-      if (cascadeId) {
-        try {
-          const st = getStore()?.getState?.();
-          const sums = st?.trajectorySummaries?.summaries || st?.cascadeTrajectorySummaries || {};
-          const entry = sums[cascadeId];
-          const sum = entry?.summary || entry || {};
-          if (sum.notFullyIdle || sum.hasActivity || sum.status === 2 || sum.hasRunningSubagents) isRunning = true;
-          if (sum.status === 3 || sum.hasError) hasError = true;
-        } catch {}
-      }
-      return { isRunning, hasError, cascadeId };
-    };
-
-    return { readActiveInfo };
-  }
-
-  /**
-   * 侧边栏/输入卡片遮挡与避让判定（兼容 Obsidian Prism 避让规则）
-   */
-  const S_IB = '[data-testid="agent-input-box"]';
-  const S_SUB = '[data-testid="subagent-tab-conversation"]';
-  const S_RP = '[data-testid="running-items-panel"]';
-  const TK_SEL = '[data-testid="interaction-takeover-card"], [data-testid="side-question-panel"]';
-  const MODEL_PANEL_SEL = '[data-testid="model-selector-panel"]';
-
   function isHiddenEl(el) {
     if (!el || el.nodeType !== 1) return true;
     if (el.hidden || ha(el, 'hidden') || ga(el, 'aria-hidden') === 'true') return true;
@@ -387,42 +266,21 @@
     return false;
   }
 
-  function isRunningPanelOpen(el) {
-    return ga(el, 'data-testid') === 'running-items-panel' && String(el.className || '').includes('grid-rows-[1fr]');
-  }
+  const DARK_CLASSES = ['theme-dark', 'dark-theme', 'vscode-dark', 'dsh-dark', 'dark'];
+  const LIGHT_CLASSES = ['theme-light', 'light-theme', 'vscode-light', 'dsh-light', 'light'];
+  const DARK_TOKENS = ['dark', 'night', 'dim'];
+  const LIGHT_TOKENS = ['light', 'day', 'bright'];
+  const THEME_READ_ATTRS = ['data-ag-cs-theme', 'data-theme', 'data-color-scheme', 'data-ds-theme', 'data-ds-color-scheme', 'data-mode'];
+  const SLASH_CMD_RE = /^\/(plan|goal|boost|teamwork|swarm|browser|compact|schedule|grill-me|learn)(?:\s|$)/i;
 
-  function hasVisibleQueuedContent(el, depth = 0) {
-    if (!el || depth > 4) return false;
-    const tagCls = `${el.className || ''} ${el.id || ''}`;
-    if (/(?:^|\s)ag-(?:cs|v2|prism|omni|pulse|pc)-/.test(tagCls)) return false;
-    if (isHiddenEl(el)) {
-      const rp = qs(el, S_RP);
-      return Boolean(rp && isRunningPanelOpen(rp) && !isHiddenEl(rp));
-    }
-    const tid = ga(el, 'data-testid');
-    if (tid === 'running-items-panel') return isRunningPanelOpen(el);
-    if (tid === 'queued-messages-card') return true;
-    const kids = Array.from(el.children || []);
-    if (!kids.length) {
-      return Boolean((el.textContent || '').trim()) || /^(?:IMG|SVG|CANVAS|INPUT|TEXTAREA|BUTTON)$/.test(el.tagName || '');
-    }
-    return Array.from(el.childNodes || []).some((n) => n?.nodeType === 3 && String(n.nodeValue || '').trim())
-      || kids.some((k) => hasVisibleQueuedContent(k, depth + 1));
-  }
-
-  /**
-   * 创建并挂载完整 Pixel Companion 实例
-   */
-  function bootPixelCompanion(opts = {}) {
+  function createPixelCompanionRuntime(host, opts = {}) {
     const rigMod = opts.rigMod || root.__agPixelCompanionRig;
     if (!rigMod || !isFn(rigMod.mountDualMascotStage)) {
       return { ok: false, status: 'missing-rig' };
     }
 
-    // 热替换已有实例
     try { W[RUNTIME_KEY]?.destroy?.(); } catch {}
 
-    // 注入样式表
     if (opts.cssText) {
       let styleEl = D.getElementById(STYLE_ID);
       if (!styleEl) {
@@ -445,59 +303,66 @@
     let resizeObserver = null;
     let domObserver = null;
     let pollTimer = 0;
-    let syncScheduled = false;
+    let syncTimer = 0;
+    let syncRaf = 0;
+    let lastSyncAt = 0;
     let isEditingLayout = false;
 
-    // 聊天框联动状态追踪
-    const fiberBridge = createFiberBridge();
-    let lastModelSig = '';
-    let lastCamp = 'gemini';
-    let lastOrch = null;
-    let lastTier = undefined;
+    const THEME_ATTR = host.themeAttr || 'data-ag-pc-theme';
+    let lastCamp = host.defaultCamp || 'gemini';
     let lastRunning = false;
-    let runStartedAt = 0;
     let lastActivityAt = 0;
     let lastSlashAt = 0;
     let lastSlashCmd = '';
-    let lastVialHighAt = 0;
-    let seenChangedHeaders = new WeakSet();
+    let lastHoverWakeAt = 0;
     const touchedClearanceEls = new Set();
 
-    // 监听 prefers-reduced-motion 与客户端亮暗主题
     const reducedMotionMq = isFn(W.matchMedia) ? W.matchMedia('(prefers-reduced-motion: reduce)') : null;
-    const colorSchemeMq = isFn(W.matchMedia) ? W.matchMedia('(prefers-color-scheme: dark)') : null;
     let reducedMotion = Boolean(reducedMotionMq?.matches);
+    const colorSchemeMq = isFn(W.matchMedia) ? W.matchMedia('(prefers-color-scheme: dark)') : null;
 
     const detectClientTheme = () => {
-      for (const el of [D.body, D.documentElement]) {
-        const clist = el?.classList;
-        if (!clist) continue;
-        if (clist.contains('theme-light') || clist.contains('light-theme') || clist.contains('vscode-light') || clist.contains('light')) return 'light';
-        if (clist.contains('theme-dark') || clist.contains('dark-theme') || clist.contains('vscode-dark') || clist.contains('dark')) return 'dark';
-      }
-      const prismTheme = ga(D.documentElement, 'data-ag-cs-theme') || ga(D.documentElement, 'data-theme') || ga(D.body, 'data-theme');
-      if (prismTheme === 'light' || prismTheme === 'dark') return prismTheme;
-      try {
-        const bg = W.getComputedStyle?.(D.body)?.backgroundColor || '';
-        const m = bg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
-        if (m) {
-          const lum = 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
-          return lum < 128 ? 'dark' : 'light';
+      const nodes = [D.documentElement, D.body].filter(Boolean);
+      for (const el of nodes) {
+        const clist = el.classList;
+        if (clist) {
+          if (DARK_CLASSES.some((c) => clist.contains(c))) return 'dark';
+          if (LIGHT_CLASSES.some((c) => clist.contains(c))) return 'light';
         }
-      } catch {}
+        for (const attr of THEME_READ_ATTRS) {
+          const raw = (ga(el, attr) || '').toLowerCase();
+          if (!raw) continue;
+          if (DARK_TOKENS.some((t) => raw.includes(t))) return 'dark';
+          if (LIGHT_TOKENS.some((t) => raw.includes(t))) return 'light';
+        }
+      }
+      if (ha(D.documentElement, 'data-ds-dark-theme')) return 'dark';
+      for (const el of [D.body, D.documentElement].filter(Boolean)) {
+        try {
+          const bg = W.getComputedStyle?.(el)?.backgroundColor || '';
+          const m = bg.match(/rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/);
+          if (!m) continue;
+          const alpha = /rgba\(/.test(bg) ? Number(bg.split(',')[3] || 1) : 1;
+          if (!Number.isFinite(alpha) || alpha < 0.2) continue;
+          return (0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3])) < 128 ? 'dark' : 'light';
+        } catch {}
+      }
       return colorSchemeMq?.matches ? 'dark' : 'light';
     };
 
     const syncThemeAttr = () => {
       const theme = detectClientTheme();
-      sa(D.documentElement, 'data-ag-pc-theme', theme);
+      if (ga(D.documentElement, THEME_ATTR) !== theme) sa(D.documentElement, THEME_ATTR, theme);
       return theme;
     };
     syncThemeAttr();
 
-    // ── Sidecar 配置持久化桥 ──────────────────────────────────────────
+    // ── 配置持久化（180ms 防抖，避免拖动滑块触发高频 IPC/磁盘写入） ────
     let pendingSaveTimer = 0;
-    const persistConfigToSidecar = (nextCfg) => {
+    const persistConfig = (nextCfg) => {
+      if (isFn(opts.onSaveConfig)) {
+        try { opts.onSaveConfig(nextCfg); return; } catch (err) { console.warn('[pixel-companion] 配置保存失败', err); }
+      }
       if (typeof W[BINDING_NAME] !== 'function') return;
       try {
         W[BINDING_NAME](JSON.stringify({ action: 'save-config', config: nextCfg }));
@@ -509,11 +374,11 @@
       config = next;
       applyStageConfig(next);
       clearTimeout(pendingSaveTimer);
-      pendingSaveTimer = setTimeout(() => persistConfigToSidecar(next), 30);
+      pendingSaveTimer = setTimeout(() => persistConfig(next), 180);
       return next;
     };
 
-    // ── 挂载选项与摆件定位（100% 保留 Codex Pixel Companion 行为） ──────
+    // ── 挂载选项与共享 UI ────────────────────────────────────────────────
     const mountOptions = {
       camp: lastCamp,
       keepTowerSilhouettes: true,
@@ -526,8 +391,8 @@
       rainbow: config.rainbow,
       behavior: config.behavior,
       reducedMotion,
+      isPropDragging: () => Boolean(habitatDrag?.moved),
     };
-
     mountOptions.onPlace = (id, position) => {
       if (draft) draft.positions[id] = position;
     };
@@ -579,6 +444,7 @@
       const rosterKey = `${next.mascot}|${next.minis.join(',')}`;
       const needsMount = !rig || rosterKey !== lastMountedKey;
       const prevPres = mountOptions.presentation || {};
+      const prevBehavior = mountOptions.behavior || DEFAULT_BEHAVIOR;
       const habitatChanged = mountOptions._habitat !== next.habitat;
 
       if (!habitatDrag && !draft) habitatPosition = next.pot;
@@ -625,7 +491,7 @@
           }
         }
         if (!needsMount) {
-          try { rig.refreshBehavior?.(); } catch {}
+          if (prevBehavior !== next.behavior) { try { rig.refreshBehavior?.(prevBehavior); } catch {} }
         }
       }
       W.requestAnimationFrame(positionHabitat);
@@ -1329,7 +1195,7 @@
       habitatDrag = null;
     };
 
-    // ── Antigravity 聊天框挂载、避让与实时联动 ──────────────────────────
+    // ── 舞台挂载、事件驱动同步与低功耗轮询 ────────────────────────────────
     const notifyMascot = (eventName, payload) => {
       try { rig?.notify?.(eventName, payload || {}); } catch {}
     };
@@ -1344,81 +1210,40 @@
       ra(D.documentElement, 'data-ag-pc-model-menu');
     };
 
-    const syncClearanceAndPeek = (card) => {
-      const ib = card && cl(card, S_IB);
-      const html = D.documentElement;
-      const prismOwnsCrab = ga(html, 'data-ag-cs-has-crab') === '1';
+    const onStageHoverMove = () => {
+      const now = Date.now();
+      if (now - lastHoverWakeAt < 400) return;
+      lastHoverWakeAt = now;
+      notifyMascot('activity', {});
+    };
 
-      // 检查模型面板
-      const modelPanel = qs(D, MODEL_PANEL_SEL);
-      if (modelPanel) sa(html, 'data-ag-pc-model-menu', '1');
-      else ra(html, 'data-ag-pc-model-menu');
-
-      if (!card || !ib) {
-        clearClearance();
-        return false;
-      }
-
-      const menuOpen = Boolean(qs(ib, '[role="listbox"], [role="option"], [data-testid="slash-command-menu"]'));
-      if (menuOpen) sa(ib, 'data-ag-pc-menu-open', '1');
-      else ra(ib, 'data-ag-pc-menu-open');
-
-      // 清理上一轮不再可见的卡片标记
-      const nextQueued = new Set();
-      const nextTakeover = new Set();
-
-      // 检查输入框上方排队卡片与展开的运行项面板
-      const shell = cl(card, '#antigravity\\.agentSidePanelInputBox') || card.parentElement;
-      if (shell && shell !== ib) {
-        for (const ch of shell.children || []) {
-          if (ch === card) break;
-          const rp = ga(ch, 'data-testid') === 'running-items-panel' ? ch : qs(ch, S_RP);
-          if (rp && isRunningPanelOpen(rp) && !isHiddenEl(ch) && !isHiddenEl(rp)) {
-            nextQueued.add(ch);
-            break;
+    const hostCtx = {
+      W, D, qs, qa, cl, ga, ha, sa, ra, isHiddenEl,
+      touchedClearanceEls,
+      clearClearance,
+      notifyMascot,
+      getStage: () => stageEl,
+      getRig: () => rig,
+      getLastCamp: () => lastCamp,
+      setLastCamp: (c) => { lastCamp = c; mountOptions.camp = c; },
+      setLastRunning: (r) => { lastRunning = r; },
+      getReducedMotion: () => reducedMotion,
+      scheduleSync: () => scheduleSync(),
+      dispatchSlashOrSend(text) {
+        const clean = String(text || '').trim();
+        const m = SLASH_CMD_RE.exec(clean);
+        if (m) {
+          const cmd = m[1].toLowerCase();
+          const now = Date.now();
+          if (cmd !== lastSlashCmd || now - lastSlashAt >= 800) {
+            lastSlashCmd = cmd;
+            lastSlashAt = now;
+            notifyMascot('slash-cmd', { cmd });
           }
+          return;
         }
-      }
-      let stopNode = shell && shell !== ib ? shell : card;
-      while (stopNode?.parentElement && stopNode.parentElement !== ib) stopNode = stopNode.parentElement;
-      const ibKids = Array.from(ib.children || []);
-      for (let i = ibKids.indexOf(stopNode) - 1; i >= 0; i--) {
-        if (hasVisibleQueuedContent(ibKids[i])) {
-          nextQueued.add(ibKids[i]);
-          break;
-        }
-      }
-
-      // 检查决策接管卡片 / side-question-panel
-      const scope = cl(ib, '[data-testid="conversation-view"]') || D;
-      let visibleTakeover = false;
-      for (const tk of qa(scope, TK_SEL)) {
-        if (cl(tk, S_SUB) || isHiddenEl(tk)) continue;
-        visibleTakeover = true;
-        nextTakeover.add(tk);
-      }
-
-      if (visibleTakeover) sa(html, 'data-ag-pc-takeover-open', '1');
-      else ra(html, 'data-ag-pc-takeover-open');
-
-      // 若 Obsidian Prism 自身未开启宠物，由本插件施加 margin-bottom 避让
-      for (const el of Array.from(touchedClearanceEls)) {
-        if (!nextQueued.has(el)) ra(el, 'data-ag-pc-queued');
-        if (!nextTakeover.has(el)) ra(el, 'data-ag-pc-takeover');
-        if (!nextQueued.has(el) && !nextTakeover.has(el)) touchedClearanceEls.delete(el);
-      }
-      if (!prismOwnsCrab) {
-        for (const el of nextQueued) { sa(el, 'data-ag-pc-queued', '1'); touchedClearanceEls.add(el); }
-        for (const el of nextTakeover) { sa(el, 'data-ag-pc-takeover', '1'); touchedClearanceEls.add(el); }
-      }
-
-      return Boolean(
-        visibleTakeover ||
-        menuOpen ||
-        nextQueued.size > 0 ||
-        modelPanel ||
-        ga(html, 'data-ag-cs-model-menu') === '1'
-      );
+        notifyMascot('send', {});
+      },
     };
 
     const ensureStageAttached = (card) => {
@@ -1438,8 +1263,10 @@
         stageEl.className = 'ag-pc-stage';
         stageEl.setAttribute('aria-label', '像素伙伴');
         stageEl.addEventListener('pointerdown', onStagePointerDown);
+        stageEl.addEventListener('pointermove', onStageHoverMove, { passive: true });
         resizeObserver = new ResizeObserver(() => {
           try { rig?.refreshPlacement?.(); } catch {}
+          if (currentCard && isFn(host.applyStageGeometry)) host.applyStageGeometry(currentCard, stageEl, true);
           W.requestAnimationFrame(positionHabitat);
         });
         resizeObserver.observe(stageEl);
@@ -1462,136 +1289,45 @@
         try { rig.refreshPlacement?.(); } catch {}
         W.requestAnimationFrame(positionHabitat);
       }
+      if (isFn(host.applyStageGeometry)) host.applyStageGeometry(card, stageEl, reattached);
       return true;
     };
 
-    const syncAll = () => {
-      syncScheduled = false;
-      if (destroyed) return;
-      syncThemeAttr();
+    const runSync = () => {
+      syncRaf = 0;
+      if (destroyed || D.hidden) return;
+      lastSyncAt = Date.now();
 
-      const cards = qa(D, `${S_IB} .surface-composer-card`);
-      const primaryCard = cards.find((c) => !cl(c, S_SUB)) || cards[0] || null;
+      const primaryCard = host.findPrimaryCard(hostCtx);
       if (!ensureStageAttached(primaryCard)) {
         clearClearance();
         return;
       }
 
-      // 1) 避让与探头状态
-      const shouldPeek = !isEditingLayout && syncClearanceAndPeek(primaryCard);
+      const shouldPeek = !isEditingLayout && Boolean(host.syncClearanceAndPeek(primaryCard, hostCtx));
       if (shouldPeek) sa(stageEl, 'data-ag-pc-peek', '1');
       else ra(stageEl, 'data-ag-pc-peek');
 
-      // 2) 模型阵营 & 档位识别
-      const modelBtn = qs(primaryCard, '[data-testid="model-selector-trigger"]');
-      const mInfo = parseModelInfo(modelBtn);
-      let modelShifted = false;
-      if (mInfo) {
-        if (!lastModelSig) {
-          lastModelSig = mInfo.sig;
-          lastCamp = mInfo.camp;
-        } else if (mInfo.sig !== lastModelSig) {
-          lastModelSig = mInfo.sig;
-          lastCamp = mInfo.camp;
-          modelShifted = true;
-        }
-      }
-      const isOrch = Boolean(mInfo?.isOrchestrator);
-      const curTier = mInfo?.tier || 'medium';
-      const streamTier = curTier === 'high' || curTier === 'xhigh' || isOrch ? 3 : 2;
-
-      // 3) 流式任务运行状态与完成/错误检测
-      const activeInfo = fiberBridge.readActiveInfo(primaryCard);
-      const nowRunning = activeInfo.isRunning;
-      const now = Date.now();
-      if (nowRunning && !lastRunning) {
-        runStartedAt = now;
-      } else if (!nowRunning && lastRunning) {
-        const elapsed = runStartedAt > 0 ? now - runStartedAt : 0;
-        runStartedAt = 0;
-        const hasErrDom = Boolean(qs(D, '[data-testid="error-message"], [data-testid="conversation-error"]'));
-        if (activeInfo.hasError || hasErrDom) {
-          notifyMascot('streamDone', { error: true, durationMs: elapsed });
-        } else if (elapsed >= 15000) {
-          notifyMascot('aura-complete', { durationMs: elapsed });
-        } else if (elapsed >= 600) {
-          notifyMascot('complete', { durationMs: elapsed });
-        }
-        // 检测 Obsidian Prism 脉搏条高上下文警戒
-        const warnBar = qs(D, '#ag-prism-pulse-bar[data-pv-warn="1"]');
-        if (warnBar && now - lastVialHighAt >= 600000) {
-          lastVialHighAt = now;
-          notifyMascot('vial-high', { fraction: 0.8 });
-        }
-      }
-      lastRunning = nowRunning;
-
-      // 4) 同步状态到 rig
-      if (rig) {
-        mountOptions.camp = lastCamp;
-        try {
-          rig.setState?.({
-            camp: lastCamp,
-            streaming: nowRunning,
-            streamTier,
-            hasError: activeInfo.hasError,
-            yieldMode: shouldPeek ? 'peek' : 'none',
-            orchestrator: isOrch,
-            reducedMotion,
-          });
-        } catch {}
-        if (modelShifted) notifyMascot('model-shift');
-        if (lastOrch !== null && lastOrch !== isOrch) notifyMascot('orchestrator', { on: isOrch });
-        lastOrch = isOrch;
-        if (lastTier !== undefined && lastTier !== curTier && (curTier === 'high' || curTier === 'xhigh')) {
-          notifyMascot('effort-tier', { tier: curTier });
-        }
-        lastTier = curTier;
-      }
-
-      // 5) 检测新出现的文件更改卡片
-      let sawNewFileChange = false;
-      for (const hdr of qa(D, '[data-testid="changed-files-header"], [data-testid="file-change-header"]')) {
-        if (!seenChangedHeaders.has(hdr)) {
-          seenChangedHeaders.add(hdr);
-          sawNewFileChange = true;
-        }
-      }
-      if (sawNewFileChange) notifyMascot('files-changed');
+      host.syncState(primaryCard, shouldPeek, hostCtx);
     };
 
+    // 120ms 尾节流，避免 AI 流式输出期间每帧全量扫描 DOM 导致主线程抖动
     const scheduleSync = () => {
-      if (destroyed || syncScheduled) return;
-      syncScheduled = true;
-      W.requestAnimationFrame(syncAll);
-    };
-
-    // ── 聊天框交互事件绑定（打字/发送/斜杠命令/复制/右键/唤醒） ─────────
-    const SLASH_CMD_RE = /^\/(plan|goal|boost|teamwork|swarm|browser|compact|schedule|grill-me|learn)(?:\s|$)/i;
-    const dispatchComposerSubmit = (scopeEl) => {
-      const box = cl(scopeEl, S_IB) || cl(scopeEl, '.surface-composer-card');
-      const editable = (box && qs(box, '[contenteditable="true"], textarea, input')) || scopeEl;
-      const text = String(editable?.innerText ?? editable?.textContent ?? editable?.value ?? '').trim();
-      const m = SLASH_CMD_RE.exec(text);
-      if (m) {
-        const cmd = m[1].toLowerCase();
-        const now = Date.now();
-        if (cmd !== lastSlashCmd || now - lastSlashAt >= 800) {
-          lastSlashCmd = cmd;
-          lastSlashAt = now;
-          notifyMascot('slash-cmd', { cmd });
-        }
-        return;
+      if (destroyed || D.hidden || syncRaf || syncTimer) return;
+      const elapsed = Date.now() - lastSyncAt;
+      if (elapsed >= 120) {
+        syncRaf = W.requestAnimationFrame(runSync);
+      } else {
+        syncTimer = setTimeout(() => {
+          syncTimer = 0;
+          if (!destroyed && !D.hidden && !syncRaf) syncRaf = W.requestAnimationFrame(runSync);
+        }, 120 - elapsed);
       }
-      notifyMascot('send', {});
     };
 
     const onDocInput = (ev) => {
       if (destroyed || !ev?.target) return;
-      if (cl(ev.target, S_IB)) {
-        const editable = cl(ev.target, '[contenteditable="true"]') || ev.target;
-        try { rig?.onUserType?.(editable?.textContent || editable?.value || ''); } catch {}
-      }
+      host.onDocInput?.(ev, hostCtx);
     };
 
     const onWinKeyDown = (ev) => {
@@ -1614,35 +1350,13 @@
           return;
         }
       }
-      if (
-        ev.key === 'Enter' && !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey &&
-        !ev.isComposing && ev.keyCode !== 229 &&
-        cl(ev.target, `${S_IB} [contenteditable="true"]`)
-      ) {
-        const slashMenu = qs(D, '[data-testid="slash-command-menu"]');
-        if (slashMenu && (!slashMenu.getClientRects || slashMenu.getClientRects().length > 0)) return;
-        dispatchComposerSubmit(ev.target);
-        scheduleSync();
-      }
+      host.onWinKeyDown?.(ev, hostCtx);
     };
 
     const onWinClick = (ev) => {
       if (destroyed || !ev?.target?.closest) return;
-      const t = ev.target;
-      if (cl(t, `#${MENU_ID}, #${EDITOR_ID}, #${SETTINGS_BACKDROP_ID}`)) return;
-
-      const sendBtn = cl(t, '[data-testid="input-send-button"], [data-testid="send-button"]');
-      if (sendBtn && !sendBtn.disabled) {
-        dispatchComposerSubmit(sendBtn);
-        scheduleSync();
-      }
-      const copyBtn = cl(t, '[data-ag-cs-icon-injected="copy-check"], pre button, button[aria-label*="Copy" i], button[aria-label*="复制"]');
-      if (copyBtn && !copyBtn.disabled) {
-        notifyMascot('code-copied');
-      }
-      if (cl(t, '#ag-prism-pulse-bar, #ag-pulse-status-bar')) {
-        notifyMascot('vial-opened');
-      }
+      if (cl(ev.target, `#${MENU_ID}, #${EDITOR_ID}, #${SETTINGS_BACKDROP_ID}`)) return;
+      host.onWinClick?.(ev, hostCtx);
     };
 
     const onDocPointerDownCapture = (ev) => {
@@ -1650,9 +1364,7 @@
       if (!menuEl.hidden) {
         const insideMenu = Boolean(cl(ev.target, `#${MENU_ID}`));
         const onActorRightClick = ev.button === 2 && Boolean(stageEl && stageEl.contains(ev.target) && cl(ev.target, ACTOR_SEL));
-        if (!insideMenu && !onActorRightClick) {
-          closeMenu();
-        }
+        if (!insideMenu && !onActorRightClick) closeMenu();
       }
       const now = Date.now();
       if (now - lastActivityAt >= 1800) {
@@ -1675,6 +1387,7 @@
 
     const onWinResize = () => {
       if (!menuEl.hidden) fitMenu();
+      if (currentCard && stageEl && isFn(host.applyStageGeometry)) host.applyStageGeometry(currentCard, stageEl, true);
       scheduleSync();
     };
 
@@ -1683,11 +1396,36 @@
       mountOptions.reducedMotion = reducedMotion;
       try { rig?.setState?.({ reducedMotion }); } catch {}
     };
+
     const onColorSchemeChange = () => { syncThemeAttr(); };
 
-    // 绑定全局事件
+    const onDocCopy = () => {
+      if (!destroyed) host.onDocCopy?.(hostCtx);
+    };
+
+    const syncPollPower = () => {
+      if (destroyed) return;
+      if (D.hidden) {
+        if (pollTimer) { clearInterval(pollTimer); pollTimer = 0; }
+      } else if (!pollTimer) {
+        pollTimer = setInterval(() => { if (!D.hidden) runSync(); }, 5000);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (destroyed) return;
+      syncPollPower();
+      if (!D.hidden) {
+        syncThemeAttr();
+        scheduleSync();
+      }
+      try { rig?.syncPowerState?.(); } catch {}
+    };
+
     D.addEventListener('input', onDocInput, true);
     D.addEventListener('pointerdown', onDocPointerDownCapture, true);
+    if (isFn(host.onDocCopy)) D.addEventListener('copy', onDocCopy, true);
+    D.addEventListener('visibilitychange', onVisibilityChange);
     W.addEventListener('keydown', onWinKeyDown, true);
     W.addEventListener('click', onWinClick, true);
     W.addEventListener('contextmenu', onContextMenuCapture, true);
@@ -1705,16 +1443,17 @@
       else if (isFn(colorSchemeMq.addListener)) colorSchemeMq.addListener(onColorSchemeChange);
     }
 
-    // 监听 DOM 与主题变化（跳过自身节点改动，防止循环触发）
-    let themeObserver = null;
-    themeObserver = new MutationObserver(() => { syncThemeAttr(); });
-    themeObserver.observe(D.documentElement, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-ag-cs-theme'] });
-    if (D.body) {
-      themeObserver.observe(D.body, { attributes: true, attributeFilter: ['class', 'data-theme'] });
-    }
+    const themeObserver = new MutationObserver(() => { syncThemeAttr(); });
+    try {
+      const tAttrs = host.themeAttrsObserved || ['class', 'style', 'data-theme', 'data-ag-cs-theme', 'data-color-scheme', 'data-ds-theme', 'data-ds-dark-theme', 'data-mode'];
+      themeObserver.observe(D.documentElement, { attributes: true, attributeFilter: tAttrs });
+      if (D.body) themeObserver.observe(D.body, { attributes: true, attributeFilter: tAttrs });
+    } catch {}
+
     domObserver = new MutationObserver((records) => {
-      for (const rec of records) {
-        const tgt = rec.target;
+      if (D.hidden || syncRaf || syncTimer) return;
+      for (let i = 0; i < records.length; i++) {
+        const tgt = records[i].target;
         if (tgt && (tgt === stageEl || tgt === menuEl || tgt === editorEl || tgt === settingsBackdrop || stageEl?.contains?.(tgt) || menuEl.contains(tgt) || editorEl.contains(tgt) || settingsBackdrop.contains(tgt))) {
           continue;
         }
@@ -1727,14 +1466,13 @@
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ['class', 'hidden', 'aria-hidden', 'data-testid', 'data-ag-cs-model-menu', 'data-ag-cs-has-crab'],
+        attributeFilter: host.domAttrsObserved || ['class', 'hidden', 'aria-hidden'],
       });
     }
 
-    pollTimer = setInterval(syncAll, 1500);
-    syncAll();
+    syncPollPower();
+    runSync();
 
-    // ── 对外控制与卸载 API ──────────────────────────────────────────────
     const api = {
       version: opts.version || '1.0.0',
       codeHash: opts.codeHash || '',
@@ -1762,6 +1500,8 @@
         destroyed = true;
         clearTimeout(pendingSaveTimer);
         clearTimeout(habitatReturnTimer);
+        clearTimeout(syncTimer);
+        if (syncRaf && isFn(W.cancelAnimationFrame)) W.cancelAnimationFrame(syncRaf);
         clearInterval(settingsPhaseTimer);
         clearInterval(pollTimer);
         try { domObserver?.disconnect?.(); } catch {}
@@ -1769,6 +1509,8 @@
         try { resizeObserver?.disconnect?.(); } catch {}
         D.removeEventListener('input', onDocInput, true);
         D.removeEventListener('pointerdown', onDocPointerDownCapture, true);
+        if (isFn(host.onDocCopy)) D.removeEventListener('copy', onDocCopy, true);
+        D.removeEventListener('visibilitychange', onVisibilityChange);
         W.removeEventListener('keydown', onWinKeyDown, true);
         W.removeEventListener('click', onWinClick, true);
         W.removeEventListener('contextmenu', onContextMenuCapture, true);
@@ -1789,6 +1531,7 @@
         rig = null;
         if (stageEl) {
           stageEl.removeEventListener('pointerdown', onStagePointerDown);
+          stageEl.removeEventListener('pointermove', onStageHoverMove);
           stageEl.remove();
           stageEl = null;
         }
@@ -1797,12 +1540,14 @@
         settingsBackdrop.remove();
         if (currentCard) {
           ra(currentCard, 'data-ag-pc-anchor');
+          ra(currentCard, 'data-ag-pc-menu-open');
           currentCard = null;
         }
+        host.onDestroyExtra?.(hostCtx);
         clearClearance();
         ra(D.documentElement, 'data-ag-pc-has-companion');
         ra(D.documentElement, 'data-ag-pc-layout-editing');
-        ra(D.documentElement, 'data-ag-pc-theme');
+        ra(D.documentElement, THEME_ATTR);
         D.getElementById(STYLE_ID)?.remove();
         if (W[RUNTIME_KEY] === api) {
           try { delete W[RUNTIME_KEY]; } catch {}
@@ -1814,10 +1559,9 @@
     return { ok: true, status: 'mounted', version: api.version };
   }
 
-  root.__agPixelCompanionBoot = function (opts) {
-    if (!isAntigravityHostDom()) {
-      return { ok: false, status: 'skipped-non-host' };
-    }
-    return bootPixelCompanion(opts);
+  root.__agPixelCompanionCore = {
+    createRuntime: createPixelCompanionRuntime,
+    isHiddenEl,
+    qs, qa, cl, ga, ha, sa, ra, isFn,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);
