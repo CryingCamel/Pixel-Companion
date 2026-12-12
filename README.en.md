@@ -4,13 +4,13 @@
 
 # Pixel Companion
 
-**Pixel companions living along the top edge of your AI client composer (Codex / Antigravity / DeepSeek Harness)**
+**Pixel companions living along the top edge of your AI client composer (Codex / Antigravity / DeepSeek Harness / OpenCode Rune)**
 
 [**简体中文**](./README.md) · [**English**](./README.en.md) · [**日本語**](./README.ja.md) · [**Français**](./README.fr.md)
 
 <p>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-2563eb?style=flat-square" alt="License: GPL-3.0-only" /></a>
-  <img src="https://img.shields.io/badge/Clients-Codex%20%7C%20Antigravity%20%7C%20DSH-0f172a?style=flat-square" alt="Supported Clients" />
+  <img src="https://img.shields.io/badge/Clients-Codex%20%7C%20Antigravity%20%7C%20DSH%20%7C%20OpenCode%20(Rune)-0f172a?style=flat-square" alt="Supported Clients" />
   <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-1e293b?style=flat-square" alt="Platform: Windows" />
   <a href="./NOTICE"><img src="https://img.shields.io/badge/Attribution-NOTICE-7c3aed?style=flat-square" alt="Attribution Notice" /></a>
 </p>
@@ -25,17 +25,18 @@
 
 </div>
 
-> **Disclaimer**: Pixel Companion is an independent open-source derivative licensed under `GPL-3.0-only`. It is not affiliated with or endorsed by Google LLC, OpenAI, DeepSeek, or the original author of Obsidian Prism. Client names are referenced solely to describe compatibility.
+> **Disclaimer**: Pixel Companion is an independent open-source derivative licensed under `GPL-3.0-only`. It is not affiliated with or endorsed by Google LLC, OpenAI, DeepSeek, Anomaly / OpenCode, or the original author of Obsidian Prism. Client names are referenced solely to describe compatibility.
 
 ---
 
 ## Overview
 
-Pixel Companion brings seven interactive pixel characters and a draggable habitat prop to the top edge of your chat composer. This monorepo packages three tailored client integrations in one place:
+Pixel Companion brings seven interactive pixel characters and a draggable habitat prop to the top edge of your chat composer. This monorepo packages four tailored client integrations in one place:
 
 - **Codex / ChatGPT Desktop** ([`packages/codex`](./packages/codex))
 - **Google Antigravity** ([`packages/antigravity`](./packages/antigravity))
 - **DeepSeek Harness (DSH)** ([`packages/dsh`](./packages/dsh))
+- **OpenCode (Rune) Desktop (early preview)** ([`packages/opencode`](./packages/opencode)) — Windows native Rust/GPU OpenCode (Rune) only; not for the Electron desktop app or terminal TUI
 
 Originating from the mascot engine in [RMvdesi/obsidian-prism](https://github.com/RMvdesi/obsidian-prism), this derivative separates the companion experience into standalone client plugins and expands it with per-character customization, free-roam ecology, multi-batch cross-tower jumps, an interactive default layout editor, a live timing & probability settings modal, hybrid 60fps smooth motion + 100ms pixel sprite cadence, zero-lag dragging, and automatic light/dark client theme adaptation.
 
@@ -43,13 +44,13 @@ Originating from the mascot engine in [RMvdesi/obsidian-prism](https://github.co
 
 ## Client Comparison
 
-| Feature | Codex Desktop (`packages/codex`) | Antigravity (`packages/antigravity`) | DeepSeek Harness (`packages/dsh`) |
-| :--- | :--- | :--- | :--- |
-| **Integration** | Transparent frameless Electron overlay + Windows UI Automation composer tracking | Native Sidecar daemon + zero-ASAR CDP hot injection | Native web client plugin (`client.js` bundle) |
-| **Default Leader** | GPT Dragon (switchable) | Auto-switches by active model (Claude / Gemini / GPT / DeepSeek) | DeepSeek Whale (auto-switches with model selector) |
-| **Composer Hooks** | Composer & sidebar tracking, drop-bounce on collapse, horizontal clearance around "Files changed" bar | Typing, submit, slash-command theaters, streaming/done/error, copy code, changed files, model switch, popup `peek` yield | Typing, submit, slash commands, streaming/long-task/error, copy code, changed files, model switch, menu & approval `peek` yield |
-| **Config Storage** | `%APPDATA%\Prism Companion\config.json` | `~/.gemini/config/pixel-companion.json` (multi-window sync) | Renderer `localStorage` (`pixel-companion:config:v1`, cross-window sync) |
-| **Requirements** | Windows 10/11 x64, Node.js 22.12+, PowerShell 7 | Windows (macOS/Linux compatible), Node.js 22.12+ (zero external npm deps) | DeepSeek Harness Windows Desktop (Node.js 22+ only needed to rebuild) |
+| Feature | Codex Desktop (`packages/codex`) | Antigravity (`packages/antigravity`) | DeepSeek Harness (`packages/dsh`) | OpenCode (Rune) (`packages/opencode`) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Integration** | Transparent frameless Electron overlay + Windows UI Automation composer tracking | Native Sidecar daemon + zero-ASAR CDP hot injection | Native web client plugin (`client.js` bundle) | Transparent Electron overlay + AccessKit UIA tracking + local `/api/event` SSE bridge |
+| **Default Leader** | GPT Dragon (switchable) | Auto-switches by active model (Claude / Gemini / GPT / DeepSeek) | DeepSeek Whale (auto-switches with model selector) | Auto-switches by active session model & reasoning tier (Claude / Gemini / GPT / DeepSeek) |
+| **Composer Hooks** | Composer & sidebar tracking, drop-bounce on collapse, horizontal clearance around "Files changed" bar | Typing, submit, slash-command theaters, streaming/done/error, copy code, changed files, model switch, popup `peek` yield | Typing, submit, slash commands, streaming/long-task/error, copy code, changed files, model switch, menu & approval `peek` yield | Typing, submit, compaction/slash theaters, streaming/long-task/error, changed files, model & effort tier switch, popup & approval `peek` yield (falls back to UIA if local service is unavailable) |
+| **Config Storage** | `%APPDATA%\Codex Pixel Companion\config.json` | `~/.gemini/config/pixel-companion.json` (multi-window sync) | Renderer `localStorage` (`pixel-companion:config:v1`, cross-window sync) | `%APPDATA%\OpenCode Pixel Companion\config.json` |
+| **Requirements** | Windows 10/11 x64, Node.js 22.12+, PowerShell 7 | Windows (macOS/Linux compatible), Node.js 22.12+ (zero external npm deps) | DeepSeek Harness Windows Desktop (Node.js 22+ only needed to rebuild) | Windows 10/11 x64, OpenCode (Rune) native desktop, Node.js 22.12+, PowerShell 7 / 5.1 |
 
 ---
 
@@ -106,7 +107,7 @@ Click **Custom Settings… (自定义设置…)** at the bottom of the right-cli
 
 ## Installation & Removal
 
-All three clients live in this single repository. You can download just the archive for your client from [GitHub Releases](https://github.com/CryingCamel/Pixel-Companion/releases), or clone the repository and enter the corresponding folder under `packages/`. **DeepSeek Harness** users can also install directly from npm / the built-in plugin marketplace.
+All four clients live in this single repository. You can download just the archive for your client from [GitHub Releases](https://github.com/CryingCamel/Pixel-Companion/releases) (extract the full archive before running the installer), or clone the repository and enter the corresponding folder under `packages/`. **DeepSeek Harness** users can also install directly from npm / the built-in plugin marketplace.
 
 ### Google Antigravity (`packages/antigravity`)
 
@@ -143,11 +144,25 @@ pwsh -File .\Install.ps1
   3. Open **Settings → Plugins → Install from local directory**, select `packages\dsh`, enable it, and reload the window.
 - **Uninstall**: Disable or remove the plugin inside DeepSeek Harness settings (or run `pwsh -File .\Uninstall.ps1` to verify cleanup).
 
+### OpenCode (Rune) Desktop (`packages/opencode`, v0.1.0 Early Preview)
+
+```powershell
+cd packages\opencode
+pwsh -File .\Install.ps1
+```
+
+> Without PowerShell 7, use Windows PowerShell 5.1: `powershell -ExecutionPolicy Bypass -File .\Install.ps1`.
+
+- **Scope & status**: Targets Windows **OpenCode (Rune)** native Rust/GPU desktop (`opencode-desktop.exe`) only — **not compatible with the Electron desktop app or terminal TUI**. Currently an early `v0.1.0` port tested on single-monitor Windows 10/11 x64; if you encounter multi-DPI offset or a popup/approval card that does not trigger `peek`, please open an Issue.
+- **Deployment & hooks**: Leaves the OpenCode binary untouched, deploys runtime files to `%LOCALAPPDATA%\OpenCode Pixel Companion`, compiles `ComposerBounds.exe` & `FollowOpenCode.exe`, and registers the per-user scheduled task `OpenCode Pixel Companion`. Tracks AccessKit semantic nodes and connects to the local `/api/event` SSE stream via `%USERPROFILE%\.config\opencode\service.json` (automatically falling back to UIA tracking if the local service is unreachable).
+- Preferences and home layout are saved in `%APPDATA%\OpenCode Pixel Companion\config.json` (preserved across upgrades).
+- **Uninstall**: Run `pwsh -File .\Uninstall.ps1` (or `powershell -ExecutionPolicy Bypass -File .\Uninstall.ps1`; pass `-RemoveConfig` to also delete preferences).
+
 ---
 
 ## Let Your AI Install It for You
 
-If you prefer not to run scripts manually, let your AI assistant (Codex, Antigravity, or DeepSeek Harness) handle the setup and checks for you:
+If you prefer not to run scripts manually, let your AI assistant (Codex, Antigravity, DeepSeek Harness, or OpenCode) handle the setup and checks for you:
 
 - Send the repository URL `https://github.com/CryingCamel/Pixel-Companion` (or simply `dsh-pixel-companion` for DeepSeek Harness), **or** download the matching client archive from [Releases](https://github.com/CryingCamel/Pixel-Companion/releases) and share the file/folder with your AI.
 - Paste the prompt below:
@@ -159,6 +174,7 @@ Pick the matching package for the client you are running in:
 1. Google Antigravity: use packages/antigravity, run Install.ps1, verify Node.js >= 22 and DevToolsActivePort, and remind me to disable Obsidian Prism's built-in mascot if installed.
 2. Codex / ChatGPT Desktop: use packages/codex, check Node.js >= 22.12 and PowerShell 7, and run Install.ps1 to install dependencies, build Windows helpers, and register the scheduled task.
 3. DeepSeek Harness: for Desktop, guide me to search and install `dsh-pixel-companion` in Settings -> Plugins (or verify packages/dsh via Install.ps1 for local directory install); for Web, run `dsh plugin --profile web add dsh-pixel-companion`.
+4. OpenCode: first verify I am running Windows OpenCode (Rune) native desktop (`opencode-desktop.exe`, not the Electron desktop app or terminal TUI); if so, use packages/opencode, check Node.js >= 22.12 and PowerShell 7/5.1, run Install.ps1 to install dependencies, compile native helpers, and register the scheduled task, then confirm the companions appear above the composer.
 
 Verify the result when done and list any remaining manual clicks or restarts I need to perform.
 ```
