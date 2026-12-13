@@ -1,0 +1,18 @@
+:root {
+  color-scheme: light dark;
+  --surface: light-dark(#fbfbfc, #1e2028);
+  --text: light-dark(#1c1e24, #e6e9f2);
+  --strong: light-dark(#111318, #ffffff);
+  --muted: light-dark(#545b68, #b1b9ca);
+  --border: light-dark(#c8ccd5, #525a69);
+  --rule: light-dark(#dce0e7, #383f4c);
+  --accent: light-dark(#1d4ed8, #7dd3fc);
+  --selection: linear-gradient(180deg, light-dark(#eef5ff, #2c4568), light-dark(#dfebff, #263953));
+  --selection-border: light-dark(#a9c3f1, #53749a);
+  --primary: light-dark(#262b35, #e6edf8);
+  --primary-text: light-dark(#ffffff, #182233);
+  --error: light-dark(#9c2923, #ffb0a9);
+  --ui-font: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+}
+:root[data-pc-theme="light"] { color-scheme: light; }
+:root[data-pc-theme="dark"] { color-scheme: dark; }

@@ -16,6 +16,7 @@ watch.log
 # Compiled Windows native helper binaries & generated DSH client bundle (built via Install.ps1 / npm prepack)
 packages/codex/native/*.exe
 packages/opencode/native/*.exe
+packages/alma/native/*.exe
 packages/dsh/client.js
 
 # OS & editor junk

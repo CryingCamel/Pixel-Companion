@@ -4,13 +4,13 @@
 
 # Pixel Companion
 
-**AI クライアントの入力欄の上で暮らすピクセルパートナー（Codex / Antigravity / DeepSeek Harness / OpenCode Rune 対応）**
+**AI クライアントの入力欄の上で暮らすピクセルパートナー（Codex / Antigravity / DeepSeek Harness / OpenCode Rune / Alma 対応）**
 
 [**简体中文**](./README.md) · [**English**](./README.en.md) · [**日本語**](./README.ja.md) · [**Français**](./README.fr.md)
 
 <p>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-2563eb?style=flat-square" alt="License: GPL-3.0-only" /></a>
-  <img src="https://img.shields.io/badge/Clients-Codex%20%7C%20Antigravity%20%7C%20DSH%20%7C%20OpenCode%20(Rune)-0f172a?style=flat-square" alt="Supported Clients" />
+  <img src="https://img.shields.io/badge/Clients-Codex%20%7C%20Antigravity%20%7C%20DSH%20%7C%20OpenCode%20%7C%20Alma-0f172a?style=flat-square" alt="Supported Clients" />
   <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-1e293b?style=flat-square" alt="Platform: Windows" />
   <a href="./NOTICE"><img src="https://img.shields.io/badge/Attribution-NOTICE-7c3aed?style=flat-square" alt="Attribution Notice" /></a>
 </p>
@@ -25,18 +25,19 @@
 
 </div>
 
-> **免責事項**：Pixel Companion は `GPL-3.0-only` の下で公開される独立したコミュニティ派生プロジェクトであり、Google LLC、OpenAI、DeepSeek、Anomaly / OpenCode および上流 Obsidian Prism の原著作者とは公式な提携・推奨関係にありません。
+> **免責事項**：Pixel Companion は `GPL-3.0-only` の下で公開される独立したコミュニティ派生プロジェクトであり、Google LLC、OpenAI、DeepSeek、Anomaly / OpenCode、Alma および上流 Obsidian Prism の原著作者とは公式な提携・推奨関係にありません。
 
 ---
 
 ## 概要
 
-Pixel Companion は、チャット入力欄の上辺で歩き回り、積み重なり、会話の状態に合わせて反応する 7 体のピクセルキャラクターと置物のプラグイン集です。1 つのリポジトリで以下の 4 クライアントに対応しています。
+Pixel Companion は、チャット入力欄の上辺で歩き回り、積み重なり、会話の状態に合わせて反応する 7 体のピクセルキャラクターと置物のプラグイン集です。1 つのリポジトリで以下の 5 クライアントに対応しています。
 
 - **Codex / ChatGPT デスクトップ版**（[`packages/codex`](./packages/codex)）
 - **Google Antigravity**（[`packages/antigravity`](./packages/antigravity)）
 - **DeepSeek Harness (DSH)**（[`packages/dsh`](./packages/dsh)）
 - **OpenCode (Rune) デスクトップ版（初期プレビュー）**（[`packages/opencode`](./packages/opencode)）— Windows の Rust/GPU ネイティブ版 OpenCode (Rune) 専用（Electron 版デスクトップおよびターミナル TUI は対象外）
+- **Alma デスクトップ版**（[`packages/alma`](./packages/alma)）— Windows ネイティブ版 Alma デスクトップ（`Alma.exe` / `MyGoWindow`）対応
 
 [RMvdesi/obsidian-prism](https://github.com/RMvdesi/obsidian-prism) のマスコット機構をベースに独立させ、キャラクターごとの個別設定、自由回遊サイクル、タワー間ジャンプ、デフォルト配置エディタ、行動周期と演出確率のカスタマイズ画面、60fps スムーズ移動＋100ms レトロドット刻みのハイブリッド描画、ライト／ダーク自動追従テーマを追加しています。
 
@@ -44,13 +45,13 @@ Pixel Companion は、チャット入力欄の上辺で歩き回り、積み重�
 
 ## クライアント別比較
 
-| 項目 | Codex Desktop (`packages/codex`) | Antigravity (`packages/antigravity`) | DeepSeek Harness (`packages/dsh`) | OpenCode (Rune) (`packages/opencode`) |
-| :--- | :--- | :--- | :--- | :--- |
-| **動作方式** | 透過 Electron オーバーレイ＋Windows UI Automation で入力欄追従 | ネイティブ Sidecar デーモン＋CDP ライブ注入（ASAR 非改変） | ネイティブクライアントプラグイン（単一 `client.js` 出力） | 透過 Electron オーバーレイ＋AccessKit UIA 追従＋ローカル `/api/event` SSE 連動 |
-| **既定リーダー** | GPT 白龍（切替可） | 選択モデルに応じ自動切替（Claude / Gemini / GPT / DeepSeek） | DeepSeek 青鯨（モデルボタンに応じて切替） | セッションのモデルと推論強度に応じ自動切替（Claude / Gemini / GPT / DeepSeek） |
-| **入力欄連動** | サイドバー伸縮追従、縮小時のバウンド、「ファイル変更」バー回避 | 入力・送信・スラッシュコマンド劇・生成中／完了／エラー・コピー・モデル切替・メニュー `peek` 回避 | 入力・送信・スラッシュコマンド・生成／長時間完了／エラー・コピー・モデル切替・承認カード `peek` 回避 | 入力・送信・圧縮／スラッシュ劇・生成／長時間完了／エラー・ファイル変更・モデル／推論強度切替・メニュー＆承認 `peek` 回避（ローカルサービス未接続時は UIA に自動フォールバック） |
-| **設定保存先** | `%APPDATA%\Codex Pixel Companion\config.json` | `~/.gemini/config/pixel-companion.json`（マルチウィンドウ同期） | レンダラ `localStorage`（`pixel-companion:config:v1`・ウィンドウ間同期） | `%APPDATA%\OpenCode Pixel Companion\config.json` |
-| **動作要件** | Windows 10/11 x64、Node.js 22.12+、PowerShell 7 | Windows（macOS/Linux 互換）、Node.js 22.12+（外部 npm 依存なし） | DeepSeek Harness Windows デスクトップ版（再ビルド時のみ Node.js 22+） | Windows 10/11 x64、OpenCode (Rune) ネイティブ版、Node.js 22.12+、PowerShell 7 / 5.1 |
+| 項目 | Codex Desktop (`packages/codex`) | Antigravity (`packages/antigravity`) | DeepSeek Harness (`packages/dsh`) | OpenCode (Rune) (`packages/opencode`) | Alma Desktop (`packages/alma`) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **動作方式** | 透過 Electron オーバーレイ＋Windows UI Automation で入力欄追従 | ネイティブ Sidecar デーモン＋CDP ライブ注入（ASAR 非改変） | ネイティブクライアントプラグイン（単一 `client.js` 出力） | 透過 Electron オーバーレイ＋AccessKit UIA 追従＋ローカル `/api/event` SSE 連動 | 透過 Electron オーバーレイ＋Per-Monitor V2 DPI UIA 追従＋ローカル REST/WS 連動（本体非改変） |
+| **既定リーダー** | GPT 白龍（切替可） | 選択モデルに応じ自動切替（Claude / Gemini / GPT / DeepSeek） | DeepSeek 青鯨（モデルボタンに応じて切替） | セッションのモデルと推論強度に応じ自動切替（Claude / Gemini / GPT / DeepSeek） | セッションのモデルと推論強度に応じ自動切替（Claude / Gemini / GPT / DeepSeek） |
+| **入力欄連動** | サイドバー伸縮追従、縮小時のバウンド、「ファイル変更」バー回避 | 入力・送信・スラッシュコマンド劇・生成中／完了／エラー・コピー・モデル切替・メニュー `peek` 回避 | 入力・送信・スラッシュコマンド・生成／長時間完了／エラー・コピー・モデル切替・承認カード `peek` 回避 | 入力・送信・圧縮／スラッシュ劇・生成／長時間完了／エラー・ファイル変更・モデル／推論強度切替・メニュー＆承認 `peek` 回避（ローカルサービス未接続時は UIA に自動フォールバック） | 入力・送信・添付増減時の GPU スプリング昇降バウンド・狭い入力欄の自動ズーム・圧縮／計画／目標／Swarm 劇・生成／完了／エラー・メニュー＆承認 `peek` 回避（UIA フォールバック対応） |
+| **設定保存先** | `%APPDATA%\Codex Pixel Companion\config.json` | `~/.gemini/config/pixel-companion.json`（マルチウィンドウ同期） | レンダラ `localStorage`（`pixel-companion:config:v1`・ウィンドウ間同期） | `%APPDATA%\OpenCode Pixel Companion\config.json` | `%APPDATA%\Alma Pixel Companion\config.json` |
+| **動作要件** | Windows 10/11 x64、Node.js 22.12+、PowerShell 7 | Windows（macOS/Linux 互換）、Node.js 22.12+（外部 npm 依存なし） | DeepSeek Harness Windows デスクトップ版（再ビルド時のみ Node.js 22+） | Windows 10/11 x64、OpenCode (Rune) ネイティブ版、Node.js 22.12+、PowerShell 7 / 5.1 | Windows 10/11 x64、Alma ネイティブ版、Node.js 22.12+、PowerShell 7 / 5.1 |
 
 ---
 
@@ -105,7 +106,7 @@ Pixel Companion は、チャット入力欄の上辺で歩き回り、積み重�
 
 ## インストールとアンインストール
 
-4 クライアントすべてをこの 1 つのリポジトリにまとめています。[GitHub Releases](https://github.com/CryingCamel/Pixel-Companion/releases) から利用中のクライアント用 ZIP のみダウンロードして展開するか、リポジトリを取得して該当ディレクトリへ進んでください。**DeepSeek Harness** では npm／プラグインマーケットからのワンクリック導入にも対応しています。
+5 クライアントすべてをこの 1 つのリポジトリにまとめています。[GitHub Releases](https://github.com/CryingCamel/Pixel-Companion/releases) から利用中のクライアント用 ZIP のみダウンロードして展開するか、リポジトリを取得して該当ディレクトリへ進んでください。**DeepSeek Harness** では npm／プラグインマーケットからのワンクリック導入にも対応しています。
 
 ### Google Antigravity (`packages/antigravity`)
 ```powershell
@@ -141,11 +142,22 @@ pwsh -File .\Install.ps1
 - OpenCode 本体を改変せず、`%LOCALAPPDATA%\OpenCode Pixel Companion` へ展開してログオンタスク「OpenCode Pixel Companion」を登録します。AccessKit UIA とローカル `/api/event` SSE ストリーム（`%USERPROFILE%\.config\opencode\service.json` を自動読込、未接続時は UIA 追従に自動切替）を組み合わせて連動します。設定は `%APPDATA%\OpenCode Pixel Companion\config.json` に保存されます。
 - アンインストールは `pwsh -File .\Uninstall.ps1`（または `powershell -ExecutionPolicy Bypass -File .\Uninstall.ps1`、`-RemoveConfig` で設定も削除）を実行してください。
 
+### Alma Desktop (`packages/alma`・v0.1.0)
+```powershell
+cd packages\alma
+pwsh -File .\Install.ps1
+```
+> PowerShell 7 がない場合は Windows PowerShell 5.1 で `powershell -ExecutionPolicy Bypass -File .\Install.ps1` を実行できます。
+
+- Windows 10/11 x64 の **Alma** ネイティブデスクトップ版（`Alma.exe` / `MyGoWindow`）に対応し、本体を改変せず `%LOCALAPPDATA%\Alma Pixel Companion` へ展開（更新後に旧 `runtime-*` を自動整理）してログオンタスク「Alma Pixel Companion」を登録します。
+- Per-Monitor V2 DPI 対応 UIA でカード内の添付ファイル領域を避けつつ枠外の提案ピルを除外し、GPU ネイティブリフレッシュレートのスプリング昇降バウンド、狭い入力欄の自動ズーム、ローカル WebSocket（既定 `http://127.0.0.1:23001`、`ALMA_SERVER_URL` で変更可）によるテーマ・生成状態・承認カード回避の即時同期を行います。設定は `%APPDATA%\Alma Pixel Companion\config.json` に保存されます。
+- アンインストールは `pwsh -File .\Uninstall.ps1`（`-RemoveConfig` で設定も削除）を実行してください。
+
 ---
 
 ## AI にインストールを任せる
 
-コマンド入力や環境チェックをまとめて任せたい場合は、お使いの AI（Codex / Antigravity / DeepSeek Harness / OpenCode）に本リポジトリ URL（`https://github.com/CryingCamel/Pixel-Companion`）または [Releases](https://github.com/CryingCamel/Pixel-Companion/releases) から取得した該当クライアントの ZIP／フォルダを渡し、以下のプロンプトをそのまま送信してください。
+コマンド入力や環境チェックをまとめて任せたい場合は、お使いの AI（Codex / Antigravity / DeepSeek Harness / OpenCode / Alma）に本リポジトリ URL（`https://github.com/CryingCamel/Pixel-Companion`）または [Releases](https://github.com/CryingCamel/Pixel-Companion/releases) から取得した該当クライアントの ZIP／フォルダを渡し、以下のプロンプトをそのまま送信してください。
 
 ```text
 Pixel Companion（https://github.com/CryingCamel/Pixel-Companion）をインストールしてください。ZIP やローカルフォルダを添付している場合はそちらを優先して使ってください。
@@ -155,6 +167,7 @@ Pixel Companion（https://github.com/CryingCamel/Pixel-Companion）をインス�
 2. Codex / ChatGPT Desktop：`packages/codex` で Node.js 22.12+ と PowerShell 7 を確認のうえ `Install.ps1` を実行。
 3. DeepSeek Harness：デスクトップ版は「設定 → プラグイン」で `dsh-pixel-companion` を検索・導入する手順（または `packages/dsh` の `Install.ps1` チェック）を案内、Web 版は `dsh plugin --profile web add dsh-pixel-companion` を実行。
 4. OpenCode：まず Windows 版 OpenCode (Rune) ネイティブデスクトップ（`opencode-desktop.exe`、Electron 版や TUI ではないこと）か確認したうえで `packages/opencode` を選び、Node.js 22.12+ と PowerShell 7/5.1 を確認し、`Install.ps1` を実行して入力欄の上辺に表示されることを確認。
+5. Alma：`packages/alma` を選び、Node.js 22.12+ と PowerShell 7/5.1 を確認のうえ `Install.ps1` を実行し、`ComposerBounds.exe` と `FollowAlma.exe` のビルドおよび入力欄上辺での安定表示を確認。
 
 完了後に状態を検証し、手動操作や再起動が必要なステップがあれば分かりやすくまとめてください。
 ```

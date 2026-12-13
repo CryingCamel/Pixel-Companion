@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>伙伴自定义设置</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="settings.css">
+  <script defer src="theme.js"></script>
+  <script defer src="settings.js"></script>
+</head>
+<body>
+  <header><h1>自定义设置</h1><button id="close" type="button" aria-label="关闭设置">×</button></header>
+  <main>
+    <div id="presets" role="group" aria-label="行为预设"></div>
+    <section aria-labelledby="timing-title"><h2 id="timing-title">切换周期与节奏</h2><div id="timings"></div></section>
+    <section aria-labelledby="action-title"><h2 id="action-title">互动与特效概率</h2><div id="weights"></div></section>
+    <section aria-labelledby="style-title"><h2 id="style-title">随机特效样式占比</h2><div id="symbolWeights"></div></section>
+  </main>
+  <footer>
+    <div class="phase"><span id="phase" role="timer">读取阶段中…</span><button type="button" id="switch">立即切换活动／休息</button></div>
+    <p id="error" role="alert" hidden></p>
+    <div class="actions"><button type="button" id="reset">恢复默认</button><button type="button" id="done">完成</button></div>
+  </footer>
+</body>
+</html>
